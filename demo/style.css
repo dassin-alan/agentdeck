@@ -1,0 +1,68 @@
+* { box-sizing: border-box }
+:root { font: 16px/1.5 "Segoe UI", system-ui, sans-serif; color: #172e2c; background: #f4f5ef; --line:#d6dcd3; --green:#005f53 }
+body { margin: 0 auto; width: min(1010px, 90vw); padding-bottom: 22px }
+header, .brand, .controls, footer, label { display: flex; align-items: center; gap: 16px }
+header { padding: 20px 0; border-bottom: 1px solid var(--line) }
+.brand { font-size: 23px; letter-spacing: -1.1px; font-weight: 700; margin-right: auto; gap: 9px }
+svg { color: var(--green) }
+button { font: inherit; font-size: 14px; font-weight: 600; border: 1px solid #bdc9be; border-radius: 7px; color: inherit; background: transparent; min-height: 40px; padding: 7px 16px; cursor: pointer }
+button:hover { background: #e3ebe1 }
+:focus-visible { outline: 3px solid #ce6915; outline-offset: 3px }
+.tag, p, .axis, footer { color: #50625c }
+.tag, footer, .axis { font-size: 14px }
+main { margin-top: clamp(24px, 4.8vh, 56px) }
+.eyebrow, .ticks, output, footer span { font: 600 13px/1.45 Consolas, monospace }
+.eyebrow { color: var(--green); text-transform: uppercase; letter-spacing: .095em }
+h1 { margin: 8px 0; font-size: clamp(34px, 5vw, 56px); line-height: 1.13; letter-spacing: -.052em; font-weight: 650 }
+p { margin: 0 }
+.ledger { display: grid; grid-template-columns: repeat(4, 1fr); margin: 30px 0 }
+.ledger div { padding-left: 12%; border-left: 1px solid #c8d1c7 }
+.ledger div:first-child { padding: 0; border: none; color: var(--green) }
+.ledger span { display: block; color: #465e56; font-weight: 500; font-size: 14px }
+b { font-size: 42px; line-height: 1.23; font-weight: 600; letter-spacing: -.05em; font-variant-numeric: tabular-nums }
+small { margin-left: 4px; font-size: 22px }
+section { padding: 22px 26px; background: #fff; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 4px 9px #25392406 }
+.row { display: grid; grid-template-columns: 16% 1fr 14%; align-items: center; font-size: 15px }
+strong { font-weight: 600 }
+.axis { font-size: 13px; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+.ticks { display: grid; grid-template-columns: repeat(4, 23.076923%) auto; color: #5b7069; font-weight: 400 }
+.track { height: 60px; position: relative; background: linear-gradient(to right, #e4eae4 1px, transparent 1px) 0 0 / 23.076923% 100% }
+.bar { background: #07695a; border-radius: 5px; font: 600 14px/34px Consolas, monospace; color: white; text-align: center; position: absolute; top: 13px }
+.row:nth-child(3) .bar { background: #3e5697 }
+.row:nth-child(4) .bar { background: repeating-linear-gradient(120deg,#d5defb 0 5px,#e5ebff 5px 9px); color: #263d73 }
+.row > :last-child { justify-self: end }
+.state { color: var(--green); font-size: 14px; font-weight: 600 }
+.state:before { content: "✓"; margin-right: 6px }
+.waiting { color: #984600 }
+.waiting:before { content: "◷" }
+.controls { border-top: 1px solid var(--line); padding-top: 20px; font-size: 14px; font-weight: 600 }
+label { gap: 10px }
+output { min-width: 35px; font-size: 16px; color: var(--green) }
+input { accent-color: var(--green); min-width: 80px; flex: 1; margin: 0 16px 0 0; cursor: pointer; height: 36px }
+#ack { background: var(--green); color: white; border-color: transparent; min-width: 160px }
+#ack:hover { background: #15443f }
+footer { justify-content: space-between; padding: 17px 2px }
+footer span { font-weight: 400; color: #5a6d65 }
+@media (max-width: 720px) {
+  header { gap: 10px; padding: 14px 0 }
+  .tag { font-size: 12px }
+  .brand { font-size: 20px; gap: 6px }
+  svg { width: 24px }
+  button { padding: 6px 12px }
+  .ledger { margin: 22px 0; grid-template-columns: 1fr 1fr; gap: 15px 0 }
+  .ledger div:nth-child(odd) { border: none; padding: 0 }
+  b { font-size: 30px }
+  section { padding: 16px }
+  .row { grid-template-columns: 1fr 1fr; padding-top: 10px }
+  .track, .ticks { grid-row: 2; grid-column: span 2; height: 42px }
+  .bar { top: 7px; line-height: 28px }
+  .axis { padding: 0 0 6px }
+  .axis strong { display: none }
+  .ticks { height: auto; font-size: 11px }
+  .axis .ticks { justify-self: stretch }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding-top: 12px; margin-top: 6px }
+  label { font-size: 13px; gap: 4px }
+  #ack, input { min-width: 0; width: 100% }
+  footer { align-items: baseline; font-size: 13px }
+}
+@media(max-width:355px) { .tag { display:none } }

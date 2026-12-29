@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>AgentDeck · Timeline replay</title>
+<style>/* style */</style>
+<header>
+  <div class="brand"><svg aria-hidden="true" width="31" height="30" viewBox="0 0 31 30" fill="currentColor">
+    <path d="M0 7 15 0l15 7-15 7zM0 12l15 7 15-7v5l-15 7-15-7zM0 21l15 7 15-7v3l-15 7-15-7z"/>
+  </svg>AgentDeck</div>
+  <span class="tag" data-zh="合成数据">Synthetic data</span>
+  <button id="lang" lang="zh-CN">中文</button>
+</header>
+<main>
+  <div class="eyebrow" data-zh="任务中心  /  离线演示">Task center &nbsp;/&nbsp; Offline demo</div>
+  <h1 data-zh="执行时间线">Execution timeline</h1>
+  <p data-zh="同样三项任务。调整测试的开始时间，观察并行执行能节省多少时间。">Same three tasks. Move the tests to see how much time parallel work saves.</p>
+  <div class="ledger" aria-live="polite">
+    <div><span data-zh="执行覆盖">Time covered</span><b id="coverage"></b><small>s</small></div>
+    <div><span data-zh="累计工时">Total work</span><b id="sum"></b><small>s</small></div>
+    <div><span data-zh="重叠时间">Overlap</span><b id="overlap"></b><small>s</small></div>
+    <div><span data-zh="已签收">Accepted</span><b id="receipt"></b></div>
+  </div>
+  <section>
+    <div class="row axis">
+      <strong data-zh="子任务">Task</strong>
+      <div class="ticks"><span>0s</span><span>30s</span><span>60s</span><span>90s</span><span>120s</span></div>
+      <strong data-zh="回执">Receipt</strong>
+    </div>
+    <div class="row">
+      <strong data-zh="代码审查">Code review</strong><div class="track"><div class="bar">60s</div></div>
+      <span class="state" data-zh="已签收">Accepted</span>
+    </div>
+    <div class="row">
+      <strong data-zh="执行测试">Test suite</strong><div class="track"><div class="bar">40s</div></div>
+      <span class="state" data-zh="已签收">Accepted</span>
+    </div>
+    <div class="row">
+      <strong data-zh="测试报告">Test report</strong><div class="track"><div class="bar">30s</div></div>
+      <span class="state" id="pending"></span>
+    </div>
+    <div class="controls">
+      <label for="delay"><span data-zh="测试开始时间">Start tests at</span> <output for="delay" id="seconds"></output></label>
+      <input type="range" min="0" max="60" value="10" id="delay">
+      <button id="reset" data-zh="重置">Reset</button>
+      <button id="ack"></button>
+    </div>
+  </section>
+  <footer>
+    <p id="explain"></p>
+    <span>R14.5</span>
+  </footer>
+</main>
+<script>/* scripts */</script>
+</html>

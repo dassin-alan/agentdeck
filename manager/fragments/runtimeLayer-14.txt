@@ -1,0 +1,13 @@
+;const reg=yield*Bc(ProviderRegistry);if(Go(reg)){
+ const host=yield*OrchestratorV2,gate=yield*yu(1)
+ const sweep=r11Worker(host,yield*ThreadManagementService,yield*Fp,reg.value)
+ const safe=sweep.pipe(gate.withPermitsIfAvailable(1),Dn(e=>Ut(e)?Y:xa("R11.3 handoff sweep deferred",{})))
+ yield*(yield*Scheduler).register("r11-handoff",safe)
+ let due=false
+ yield*h4(Vu(host.streamReactorEvents("withTurnItems"),ev=>{
+  if(["subagent.updated","runtime-request.updated","run.updated","checkpoint.updated"].includes(ev.type)||
+    ev.type==="turn-item.updated"&&["completed","failed"].includes(ev.payload?.status))due=true
+  return Y
+ }))
+ yield*h4(ja("750 millis").pipe(Ie(G(function*(){if(due){due=false;yield*safe}})),qs))
+}

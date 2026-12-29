@@ -1,0 +1,59 @@
+# AgentDeck
+
+[简体中文](README.zh-CN.md) · [10-second replay](docs/replay.mp4) · [Windows setup](docs/windows.md) · [How it works](docs/architecture.md)
+
+**Unofficial extensions for T3 Code.** This independent project has no affiliation with, endorsement from or maintenance by T3 Tools, Inc.
+
+A parent task can finish while a child result is still waiting to be accepted. AgentDeck brings execution intervals, delivery and acknowledgement into one view. The R14.5 source also includes task grouping, usage controls and recovery tools.
+
+![Offline replay showing 130 seconds of work in 80 seconds and one unaccepted report](docs/timeline.png)
+
+*An interactive example with synthetic tasks, rendered by a small standalone viewer using the extension’s timeline engine. The installed workbench has its own Chinese interface.*
+
+## Try it offline
+
+With Node.js 24 in the repository root, run
+
+```sh
+node demo/build.cjs
+```
+
+Open `dist/index.html` directly. The single file works offline, without installing dependencies, signing in or starting a server. Select **中文** for Chinese.
+
+1. Set **Start tests at** to 60 seconds. A 60-second review, 40-second test suite and 30-second report take 130 seconds in sequence.
+2. Slide back to 10. The review overlaps 50 seconds of other work. Coverage falls to 80 seconds while total work stays at 130.
+3. Select **Accept report**. The receipt count changes from 2/3 to 3/3. Execution time stays the same.
+
+These durations are example inputs. They do not measure a model’s speed.
+
+## Build the Windows extensions
+
+**Compatibility is deliberately narrow.** Version 0.1.0 targets one unmodified Windows build of T3 Code 0.1.18 and its matching Electron executable. Both are supplied locally by you. Read the [compatibility checks and reversible setup](docs/windows.md) before building. Keep your existing app and its data separate. If you use another version, you can still run the offline viewer.
+
+The builder creates a separate server folder. The checkout contains source, edit instructions and tests. No host installation, account configuration, service registration or historical backup is required in the repository. The launcher restricts its child to a separate home and loopback address. Its reduced environment may leave external providers unavailable.
+
+## What ships
+
+| Area | Extension IDs | Purpose |
+| --- | --- | --- |
+| Task center | `tasks`, `work`, `done` | Inspect run history, filter active tasks and group completed work |
+| Usage | `quota`, `refresh`, `stats` | Show provider summaries, refresh state and estimated usage |
+| Execution | `router`, `recovery`, `worker` | Select eligible accounts, handle interruptions and guard repeat dispatch |
+| Preferences | `prism`, `agy` | Control effort and synchronize supported preferences |
+| Project history | `checkpoint` | Surface project checkpoints |
+
+## Verify the checkout
+
+Use Python 3.13, Node.js 24 and npm. The public suite uses temporary files, synthetic data, a real Node subprocess and an in-memory DOM.
+
+```sh
+npm ci --ignore-scripts
+python -m unittest discover -s tests -v
+npm test
+npm run demo
+python tools/check_public.py
+```
+
+[CI](.github/workflows/verify.yml) runs the offline checks on Windows and Linux. The [separate host checks](docs/windows.md#verify-the-bundle) require your matching local files. Neither suite validates live account switching, billing, or real model execution.
+
+[Security](SECURITY.md) · [Change log](CHANGELOG.md) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

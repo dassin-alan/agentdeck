@@ -1,0 +1,53 @@
+.t3cq-root[data-ui-rev] .t3cq-bar-row .t3cq-pct{font-size:11px;color:var(--muted-foreground)}
+.t3cq-root[data-ui-rev] .t3cq-current{font-size:12px;font-weight:600}
+.t3cq-root[data-ui-rev] .r9-extra{max-height:none;overflow:visible;animation:none}
+.t3cq-root[data-ui-rev] :is(.r13-options,.r13-policy label){display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;flex-wrap:wrap;padding-block:3px}
+.t3cq-root .r13-options{padding-inline:7px}
+.t3cq-root :is(.r13-options,.r13-policy) select{max-width:100%;background:var(--background);color:var(--foreground);font-size:11px;border:1px solid var(--border);padding:3px;border-radius:5px}
+.r13-route,.r13-low,.r13-detail,.r13-policy{font-size:11px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+.r13-route{color:light-dark(#1956a3,#a8cfff)}
+.r13-low{color:light-dark(#915015,#f2bf73)}
+.r13-detail,.r13-window,.r13-policy{padding:5px 0;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.t3cq-root[data-ui-rev] .r9-flex{flex-wrap:wrap}
+.t3cq-root[data-ui-rev] .t3cq-row[data-active=yes]{background:color-mix(in srgb,#569aff 12%,transparent)}
+:root:not(.dark) .t3cq-root[data-ui-rev]{--g:#274e7d;--p:#6941a8;--t3cq-weekly:#344968;background:var(--background);color:var(--foreground);border-color:var(--border);--f:var(--foreground);--m:var(--muted-foreground)}
+:root:not(.dark) .t3cq-root[data-ui-rev] :is(.r9-foot,.r9-btn,.t3cq-title,.t3cq-name,.t3cq-val,.t3cq-hint){color:var(--foreground);border-color:var(--border)}
+:root:not(.dark) .t3cq-root[data-ui-rev] :is(.r9-selected,.r91-next){color:#205ca6}
+:root:not(.dark) .t3cq-root[data-ui-rev] :is(.r91-group,.t3cq-gemini .t3cq-name){color:#7442ac}
+.t3cq-root[data-ui-rev] .r9-btn:disabled{opacity:.65}
+.t3cq-root[data-ui-rev] select:focus-visible{outline:2px solid var(--ring)}
+@container(max-width:250px){.t3cq-root[data-ui-rev] .t3cq-row,.t3cq-root[data-ui-rev] .t3cq-cols{grid-template-columns:minmax(54px,1fr) minmax(0,1fr) minmax(0,1fr);gap:2px}.t3cq-root .r9-id{gap:1px}}
+.t3cq-root[data-ui-rev] .t3cq-panel-inner{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.t3cq-root[data-ui-rev] .t3cq-list{flex:none;overflow:visible;max-height:none}
+.t3cq-root[data-ui-rev] .r13-options{flex:none}
+.t3cq-root[data-ui-rev] .r9-foot.r13-expanded{order:-1;border-block:0 1px solid var(--border);line-height:1.5}
+.t3cq-root[data-ui-rev] .r9-foot .r9-extra{max-height:none}
+.t3cq-root[data-ui-rev] .r13-options select{min-height:24px}
+.t3cq-root[data-ui-rev] .t3cq-row{flex-shrink:0}
+
+.t3cq-root .r132-chart{margin-top:4px}
+.t3cq-root .r132-chart svg{display:block;width:100%;height:auto;color:light-dark(#235ea0,#94beff);margin-block:3px}
+.t3cq-root .r132-choice{display:flex;flex-wrap:wrap;gap:2px}
+.t3cq-root .r132-choice button{color:inherit;background:transparent;border:0;font:inherit;border-radius:4px;min-height:24px;padding:1px 4px;cursor:pointer}
+.t3cq-root .r132-choice button[aria-pressed=true]{color:light-dark(#164e84,#b8d4ff);background:color-mix(in srgb,currentColor 12%,transparent)}
+.t3cq-root .r132-score{flex-basis:100%;font-size:11px;line-height:1.45;overflow-wrap:anywhere;padding-bottom:3px}
+.t3cq-root .r132-warn{color:light-dark(#914200,#ffc174)}
+
+.t3cq-root .t3cq-row[data-health]:not([data-health=正常]):not([data-health=使用中]){border-inline-end:2px solid light-dark(#955000,#ffc174)}
+.t3cq-root .t3cq-row:is([data-health=登录失效],[data-health=额度不足]){border-inline-end-color:light-dark(#aa3535,#ff9393)}
+.t3cq-root .r132-event{border-block-start:1px solid var(--border);padding-block:4px}
+.t3cq-root .r132-history summary{cursor:pointer}
+.t3cq-root .r132-history ol{padding-inline-start:18px;list-style:decimal}
+
+.t3cq-root .r9-cell[data-q143="critical"] .t3cq-val{color:var(--destructive,#f87171)}
+.t3cq-root .r9-cell[data-q143="low"] .t3cq-val{color:light-dark(#9a3412,#fb923c)}
+.t3cq-root .r9-cell[data-q143="near"] .t3cq-val{color:light-dark(#854d0e,#facc15)}
+.t3cq-root .r9-cell[data-q143="empty"] .t3cq-val{color:light-dark(#993b42,#df979c)}
+.t3cq-root .r143-ok{color:light-dark(#047857,#6ee7b7);padding:4px 6px}
+.t3cq-root .t3cq-val,.t3cq-root .t3qd-val{font-variant-numeric:tabular-nums}
+
+/* The dock is opaque. Avoid recompositing an invisible 18px blur on every numeric change. */
+.t3cq-root[data-ui-rev]{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;contain:layout style}
+
+.t3cq-root .t3cq-row:has(>.r143-current-mark){position:relative;box-shadow:none!important}
+.t3cq-root .r143-current-mark{position:absolute;left:0;inset-block:2px;width:2px;border-radius:2px;background:#79afff;pointer-events:none;z-index:1}

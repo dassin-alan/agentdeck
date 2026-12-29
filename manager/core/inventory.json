@@ -1,0 +1,126 @@
+[
+  {
+    "id": "quota",
+    "name": "额度栏",
+    "rev": "R13.1",
+    "ui": "ChatView",
+    "depends": "",
+    "checks": {
+      "usagePagePreferences": "function workspaceGeminiRows",
+      "ChatView": "function LocalQuotaDock"
+    }
+  },
+  {
+    "id": "refresh",
+    "name": "额度自动刷新",
+    "rev": "R13.0",
+    "ui": "usagePagePreferences",
+    "depends": "额度栏",
+    "checks": {
+      "usagePagePreferences": "function useQuotaSync"
+    }
+  },
+  {
+    "id": "router",
+    "name": "自动选号",
+    "rev": "R13.1",
+    "ui": "ChatView",
+    "depends": "账号授权",
+    "checks": {
+      "ChatView": "function r8Router",
+      "settings": "r11Policy",
+      "ownerWindow": "r11Policy",
+      "runtimeLayer": "function r112Policy"
+    },
+    "policy": "沿用 Auto 设置"
+  },
+  {
+    "id": "recovery",
+    "name": "自动续接",
+    "rev": "R13.1",
+    "ui": "ChatView",
+    "depends": "自动选号",
+    "checks": {
+      "runtimeLayer": "function* r112Reconcile",
+      "CodexAdapter": "function r8Failure",
+      "ChatView": "function r10Checkpoint"
+    },
+    "policy": "沿用项目授权"
+  },
+  {
+    "id": "stats",
+    "name": "对话统计与等效美元",
+    "rev": "2.9",
+    "ui": "usagePagePreferences",
+    "depends": "",
+    "checks": {
+      "usagePagePreferences": "function ThreadStatsBlock",
+      "server": "function t3tsBuildRoute"
+    }
+  },
+  {
+    "id": "prism",
+    "name": "推理滑杆",
+    "rev": "R8",
+    "ui": "ChatView",
+    "depends": "",
+    "checks": {
+      "ChatView": "function T3PrismEffort"
+    }
+  },
+  {
+    "id": "work",
+    "name": "待处理与工作中",
+    "rev": "R12.3",
+    "ui": "main",
+    "depends": "",
+    "checks": {
+      "main": "function r12State"
+    }
+  },
+  {
+    "id": "done",
+    "name": "已完成分组",
+    "rev": "R12.3",
+    "ui": "main",
+    "depends": "",
+    "checks": {
+      "main": "function t3WorkPartition"
+    }
+  },
+  {
+    "id": "agy",
+    "name": "Agy 设置与档位同步",
+    "rev": "R10",
+    "ui": null,
+    "depends": "",
+    "checks": {
+      "McpToolExposure": "function r10Profile",
+      "server": "function r10Refresh"
+    },
+    "policy": "服务端保护"
+  },
+  {
+    "id": "worker",
+    "name": "Worker 防重复派工",
+    "rev": "R11.2",
+    "ui": null,
+    "depends": "",
+    "checks": {
+      "server": "function r6Dispatch",
+      "runtimeLayer": "function r11Worker"
+    },
+    "policy": "始终保护"
+  },
+  {
+    "id": "checkpoint",
+    "name": "项目检查点增强",
+    "rev": "2.9",
+    "ui": null,
+    "depends": "",
+    "checks": {
+      "runtimeLayer": "AGENTDECK_CHECKPOINT_PROJECT"
+    },
+    "policy": "仅手动指定的项目"
+  }
+]

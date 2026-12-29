@@ -1,0 +1,57 @@
+# AgentDeck
+
+[English](README.md) · [10 秒演示](docs/replay.mp4) · [Windows 安装与恢复](docs/windows.md) · [实现说明](docs/architecture.md)
+
+**适用于 T3 Code 的非官方扩展。** 本项目独立维护，与 T3 Tools, Inc. 无隶属、背书或维护关系。
+
+主任务结束后，子任务报告可能仍在等待签收。AgentDeck 把执行时段、送达和签收放在同一条时间线上。仓库保留 R14.5 的任务分组、额度、恢复和检查点等功能源码。
+
+![离线演示，130 秒累计工作覆盖 80 秒，另有一份报告待签收](docs/timeline.zh-CN.png)
+
+*图中是合成任务的独立演示页，调用扩展的时间线计算代码。安装后的工作台使用原有中文界面。*
+
+## 先体验时间线
+
+在仓库根目录使用 Node.js 24 执行
+
+```sh
+node demo/build.cjs
+```
+
+直接打开生成的 `dist/index.html`，点右上角的 **中文**。不需要安装依赖、连接服务器或登录账号。
+
+1. 将测试开始时间调到 60 秒。审查用时 60 秒，测试用时 40 秒，写报告用时 30 秒，顺序执行共 130 秒。
+2. 把开始时间调回 10 秒。此时有 50 秒重叠，执行覆盖变为 80 秒，累计工时仍为 130 秒。
+3. 点击「签收报告」。签收数从 2/3 变为 3/3，执行用时保持不变。
+
+这些时长是演示输入，不能用于评价模型速度。
+
+## 本地构建
+
+**0.1.0 只适配一个特定的 Windows 版 T3 Code 0.1.18 原始构建。** 需要自行提供原版文件和配套的 Electron 程序。请先读[兼容条件和操作步骤](docs/windows.md)。其他版本仍可使用上面的离线演示。
+
+安装器只在新目录生成独立服务。仓库不附带宿主程序、真实账号配置、历史备份或会话数据。启动器把子进程的资料目录与现有应用分开，只监听本机回环地址。为避免继承登录环境，部分外部提供商工具可能不可用。
+
+| 功能 | 扩展 ID | 用途 |
+| --- | --- | --- |
+| 任务中心 | `tasks`、`work`、`done` | 复盘运行过程，筛选进行中任务，整理已完成任务 |
+| 用量 | `quota`、`refresh`、`stats` | 查看额度、刷新状态和用量估算 |
+| 执行 | `router`、`recovery`、`worker` | 选择可用账号，处理任务中断，防止重复派工 |
+| 偏好 | `prism`、`agy` | 调节推理档位，同步支持的设置 |
+| 项目历史 | `checkpoint` | 查看项目检查点 |
+
+## 验证
+
+准备 Python 3.13、Node.js 24 和 npm。在 Git 工作区根目录执行
+
+```sh
+npm ci --ignore-scripts
+python -m unittest discover -s tests -v
+npm test
+npm run demo
+python tools/check_public.py
+```
+
+[自动检查](.github/workflows/verify.yml)在 Windows 和 Linux 使用临时文件、合成任务、真实 Node 子进程和内存 DOM。[宿主验证](docs/windows.md#verify-the-bundle)另需匹配的原版文件。以上检查不证明真实账号切换、计费、模型执行或桌面交互已经验收。
+
+[安全说明](SECURITY.md) · [版本记录](CHANGELOG.md) · [MIT 许可](LICENSE) · [上游声明](THIRD_PARTY_NOTICES.md)

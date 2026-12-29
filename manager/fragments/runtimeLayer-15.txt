@@ -1,0 +1,441 @@
+
+let r111Db
+function r111Journal(){
+ if(r111Db)return r111Db
+ const path=process.getBuiltinModule("node:path"),fs=process.getBuiltinModule("node:fs")
+ const args=process.argv,idx=args.indexOf("--base-dir")
+ const root=idx>=0?args[idx+1]:process.env.T3CODE_HOME||path.join(process.getBuiltinModule("node:os").homedir(),".t3")
+ const folder=path.join(root,"userdata","r11-recovery")
+ fs.mkdirSync(folder,{recursive:true})
+ const db=new (process.getBuiltinModule("node:sqlite").DatabaseSync)(path.join(folder,"handoffs.sqlite"))
+ db.exec("PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS handoff(id TEXT PRIMARY KEY,phase TEXT,at INTEGER,target TEXT,workers TEXT); DELETE FROM handoff WHERE at < (unixepoch()-14*86400)*1000")
+ return r111Db=db
+}
+function r111Mark(id,phase,target=null,workers=[],w,r){
+ const ids=w&&r?r113Chain(w,r):new Set([id])
+ const db=r111Journal()
+ db.exec("BEGIN IMMEDIATE")
+ try{
+ if(w&&r){
+  const db=r111Journal()
+  db.exec("CREATE TABLE IF NOT EXISTS r112_checkpoint(id TEXT PRIMARY KEY,at INTEGER,details TEXT);DELETE FROM r112_checkpoint WHERE at < (unixepoch()-14*86400)*1000")
+  const details={thread:w.thread.id,project:w.thread.projectId,source:r.providerInstanceId,target,ordinal:r.ordinal,model:r.modelSelection.model,level:r.modelSelection.options?.find(x=>x.id==="reasoningEffort")?.value,checkpoint:r.checkpointId,
+   chain:[...ids],items:w.turnItems.filter(x=>ids.has(x.runId)).map(x=>[x.id,x.type,x.status]),workers:workers.filter(x=>ids.has(x.runId)).map(x=>[x.id,x.childThreadId,x.status,x.completionDelivery?.state,x.runId,x.completionDelivery?.observedByRunId])}
+  db.prepare("INSERT OR REPLACE INTO r112_checkpoint VALUES(?,?,?)").run(id,Date.now(),JSON.stringify(details))
+ }
+ const refs=workers.filter(x=>ids.has(x.runId)).map(x=>x.id)
+ r111Journal().prepare("INSERT INTO handoff VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET phase=excluded.phase,at=excluded.at,target=coalesce(excluded.target,target),workers=CASE WHEN excluded.workers='[]' THEN workers ELSE excluded.workers END").run(id,phase,Date.now(),target,JSON.stringify(refs))
+ db.exec("COMMIT")
+ }catch(e){db.exec("ROLLBACK");throw e}
+}
+function r111Stop(id){
+ r11Stops.add(id)
+ if(r11Cut.has(id))r111Mark(id,"stopped")
+}
+function r111Hydrate(pending,sent){
+ for(const row of r111Journal().prepare("SELECT * FROM handoff WHERE at>?").all(Date.now()-14*86400000)){
+  if(row.phase==="rejected")continue
+  r11Cut.set(row.id,row.at)
+  if(row.phase==="cut")pending.set(row.id,{at:row.at,refs:JSON.parse(row.workers)})
+  else if(row.phase==="stopped")r11Stops.add(row.id)
+  else if(row.phase==="requested"||row.phase==="sent"){
+   sent.add(row.id)
+   if(row.phase==="requested"){
+    let d
+    try{d=JSON.parse(r111Journal().prepare("select details from r112_checkpoint where id=?").get(row.id)?.details||"null")}catch{}
+    if(!d?.thread)continue
+    const outcome=r114Receipt(row.id,d.thread)
+    if(["accepted","observed"].includes(outcome))r111Mark(row.id,"sent")
+    else r114Waiting.set(row.id,{...row,details:d,outcome})
+   }
+  }
+ }
+}
+function r114Receipt(id,thread){
+ let db
+ try{
+  const path=process.getBuiltinModule('node:path'),args=process.argv,n=args.indexOf('--base-dir')
+  const root=n>=0?args[n+1]:process.env.T3CODE_HOME||path.join(process.getBuiltinModule('node:os').homedir(),'.t3')
+  db=new (process.getBuiltinModule('node:sqlite').DatabaseSync)(path.join(root,'userdata','statev2.sqlite'),{readOnly:true})
+  db.exec("PRAGMA query_only=ON; BEGIN")
+  const cmd='r11-resume:'+id
+  const receipt=db.prepare("select command_type,status from orchestration_command_receipts where command_id=?").get(cmd)
+  if(receipt)return receipt.command_type==='message.dispatch'&&receipt.status==='accepted'?'accepted':'refused'
+  const observed=db.prepare("select 1 from orchestration_v2_projection_messages where message_id=? and thread_id=? union all select 1 from orchestration_v2_projection_runs where thread_id=? and json_extract(payload_json,'$.manualContinuationOfRunId')=? limit 1").get(cmd,thread,thread,id)
+  return observed?'observed':'absent'
+ }catch{return 'unknown'}finally{db?.close()}
+}
+const r114Waiting=new Map()
+function r114JournalStatus(thread){
+ try{
+  const db=r111Journal()
+  const latest=db.prepare("select run,reason,target,at from r113_decisions where thread=? order by at desc,rowid desc limit 1").get(thread)
+  const history=db.prepare("select h.id,h.phase,h.target,h.at,json_extract(c.details,'$.source') as source,json_array_length(h.workers) as workers from handoff h join r112_checkpoint c using(id) where json_extract(c.details,'$.thread')=? order by h.at desc limit 8").all(thread)
+  return {latest,history}
+ }catch{return null}
+}
+globalThis[Symbol.for("t3.r114.status")]=r114JournalStatus
+
+function r8Router(){
+ const hash=s=>r11Digest("sha256").update(JSON.stringify(s)).digest("hex")
+ function quota(p,now){
+  const d=p.usageLimits,age=now-Date.parse(d?.checkedAt)
+  if(!d||d.needsUsageAccess||d.unavailable||!Array.isArray(d.windows))return {error:"额度不可用"}
+  if(!Number.isFinite(age)||age< -30000||age>900000)return {error:"待刷新"}
+  function read(k){
+   const a=d.windows.filter(x=>x.kind===k&&x.id!=="individual")
+   if(!a.length)return null
+   const w=a.length===1?a[0]:a.find(x=>x.windowDurationMins===(k==="weekly"?10080:300))
+   if(!w||!Number.isFinite(w.usedPercent)||w.usedPercent<0||w.usedPercent>100||!(Date.parse(w.resetsAt)>now))return NaN
+   return Math.max(0,100-w.usedPercent)
+  }
+  const weekly=read("weekly"),session=read("session"),weeklyOnly=p.instanceId==="codex_pro"||p.displayName==="pro"
+  const valid=Number.isFinite(weekly)&&(Number.isFinite(session)||weeklyOnly&&session===null)
+  const left=valid?Math.min(session??100,weekly):null
+  return {session,weekly,left,low5h:valid&&session!==null&&session<=15,error:!valid?"待核验":left===0?"额度不足":""}
+ }
+ function rows(providers,selection,now=Date.now(),cfg=null){
+  const seen=new Set(),list=[]
+  for(const p of providers){
+   if(p.driver!=="codex"||!p.enabled)continue
+   const id=p.instanceId,a=p.auth,ws=a?.workspaceId,user=a?.email?.trim().toLowerCase(),name=p.displayName&&!p.displayName.includes("@")?p.displayName:id
+   const ok=p.installed&&p.status==="ready"&&a?.status==="authenticated"&&ws&&user
+   const scope=ok?hash(["ws",ws]):null,identity=ok?hash([ws,user]):null,key=ok?hash([id,identity]):null
+   const model=p.models?.find(x=>x.slug===selection?.model),opts=model?.capabilities?.optionDescriptors||[]
+   const capable=model&&(selection.options||[]).every(x=>opts.some(y=>y.id===x.id&&(y.type!=="select"||y.options?.some(v=>v.id===x.value))))
+   const q=quota(p,now),selected=!cfg||authorized({key,global:id==="codex",scope},cfg),dup=!!identity&&seen.has(identity)
+   const error=!ok?(p.status==="error"&&/revoked|sign in again/i.test(p.message||"")?"登录失效":"身份待核验"):!model?"模型未加载":!capable?"档位或选项不兼容":q.error
+   const global=id==="codex"
+   if(ok&&!global&&!error&&!q.low5h&&selected)seen.add(identity)
+   list.push({...q,...(!ok?{left:null,weekly:null,session:null}:{}),id,name,scope,key,identity,global,authorizable:!!key&&!global&&!dup,eligible:!!key&&!error&&!global&&!dup,reason:error||(global?"仅手动":dup?"同一身份":q.low5h?"5小时剩余 ≤15% · Auto 跳过":""),manual:!!ok&&!!capable})
+  }
+  return list
+ }
+ function pick(rows,cfg,ctx){
+  if(!ctx.draft||!ctx.empty||ctx.manual||ctx.locked||ctx.blocked||ctx.pending||!cfg?.enabled||(!cfg.scope&&!cfg.grants))return
+  // Explicit project order, never a chain of failovers for a failed run.
+  const candidates=rows.filter(r=>r.eligible&&!r.low5h&&authorized(r,cfg))
+  const weight=r=>Number(ctx.busy?.[r.id]||0)
+  if(ctx.rank){
+   const score=r=>{
+    const capacity=r.session==null?r.weekly*.75:r.session*.50+r.weekly*.25
+    const stable=100/(1+Number(ctx.failures?.[r.id]||0))
+    return capacity+18/(1+weight(r))+.1*stable-6*Math.min(5,weight(r))
+   }
+   return candidates.sort((a,b)=>score(b)-score(a)||(ctx.last?.[a.id]||0)-(ctx.last?.[b.id]||0)||cfg.allowed.indexOf(a.key)-cfg.allowed.indexOf(b.key))[0]
+  }
+  return candidates.sort((a,b)=>weight(a)-weight(b)||cfg.allowed.indexOf(a.key)-cfg.allowed.indexOf(b.key))[0]
+ }
+ function authorized(r,cfg){
+  return !!r?.key&&!r.global&&!!r.scope&&cfg.allowed?.includes(r.key)&&
+   (cfg.grants?.[r.key]??cfg.scope)===r.scope
+ }
+ return {rows,pick,quota,authorized}
+}
+function r113Config(all,project,id){
+ if(!project||!all)return null
+ if(project===all.none&&Array.isArray(all.legacyThreads)&&!all.legacyThreads.includes(id)){
+  if(Object.hasOwn(all,"newNoProject"))return all.newNoProject
+  return all.pool?.enabled&&Array.isArray(all.existing)?all.pool:null
+ }
+ if(Object.hasOwn(all.projects||{},project))return all.projects[project]
+ if(!all.pool?.enabled||!Array.isArray(all.existing))return null
+ if(project===all.none)return Array.isArray(all.legacyThreads)&&!all.legacyThreads.includes(id)?all.pool:null
+ return all.existing.includes(project)?null:all.pool
+}
+function r113Chain(w,r){
+ const rows=new Map(w.runs.map(x=>[x.id,x])),ids=new Set([r.id]),byRun=new Map()
+ const link=(a,b)=>{
+  if(!a||!b||!rows.has(a)||!rows.has(b)||rows.get(a).ordinal>=rows.get(b).ordinal||rows.get(b).ordinal>r.ordinal)return
+  if(!byRun.has(a))byRun.set(a,new Set())
+  if(!byRun.has(b))byRun.set(b,new Set())
+  byRun.get(a).add(b);byRun.get(b).add(a)
+ }
+ for(const x of w.runs){
+  link(x.restartContinuationOfRunId,x.id);link(x.usageLimitContinuationOfRunId,x.id)
+  if(x.manualContinuationOfRunId&&((typeof r11Cut!=="undefined"&&r11Cut.has(x.manualContinuationOfRunId))||w.turnItems?.some(i=>i.runId===x.manualContinuationOfRunId&&i.type==="run_interrupt_request"&&i.message==="R11 quota handoff")))link(x.manualContinuationOfRunId,x.id)
+ }
+ const human=new Set((w.messages||[]).filter(x=>x.role==="user"&&x.createdBy==="user").map(x=>x.runId))
+ for(const x of w.subagents){
+  const d=x.completionDelivery
+  if(human.has(d?.observedByRunId))continue
+  if(d?.state==="acknowledged"&&x.origin!=="external")link(x.runId,d.observedByRunId)
+ }
+ for(const id of ids)for(const parent of byRun.get(id)||[])ids.add(parent)
+ return ids
+}
+function r113Revoked(f){
+ return f?.class==="provider_error"&&f.code==="unauthorized"&&/refresh[ _-]token.{0,50}revoked|refresh_token_reused/i.test(f.message||"")
+}
+function r114Audit(rows,cfg){
+ return (cfg?.allowed||[]).filter(k=>!rows.some(r=>!r.global&&r.key===k&&r.scope&&r.scope===(cfg.grants?.[k]??cfg.scope)))
+}
+function r105Pending(w,run){
+ const d=w.completionDelivery
+ if(run&&w.runId&&w.runId!==run&&Number.isFinite(Date.parse(w.completedAt))&&["cancelled","canceled","stopped","interrupted","failed"].includes(w.status)&&d?.state==="disposed"&&!["pending","queued","sending"].includes(d.status))return false
+ if(d?.state!=null&&d.state!=="acknowledged")return true
+ if(["pending","queued","sending"].includes(d?.status))return true
+ if(w.runId===run&&w.status==="completed"&&(!d||d.state!=="acknowledged"||d.observedByRunId!==run))return true
+
+ if(!d&&run&&w.runId&&w.runId!==run&&w.status==="interrupted"&&(w.completedAt===true||Number.isFinite(Date.parse(w.completedAt))))return false
+ return !["completed","failed","cancelled","stopped"].includes(w.status)
+}
+function r112Ready(child,parent,task){
+ const thread=child.thread,run=child.runs.reduce((a,b)=>!a||b.ordinal>a.ordinal?b:a,null)
+ if(!run||run.status!=="completed"||!run.completedAt||thread.id!==task.childThreadId||
+  thread.lineage?.parentThreadId!==parent.thread.id||thread.lineage?.relationshipToParent!=="subagent"||
+  thread.forkedFrom?.type!=="node"||thread.forkedFrom.nodeId!==task.id||thread.deletedAt||thread.archivedAt||
+  run.providerInstanceId!==task.providerInstanceId||run.delegatedTaskId&&run.delegatedTaskId!==task.id)return
+ if(child.runtimeRequests.some(x=>x.status==="pending")||child.providerThreads.some(x=>x.pendingBackgroundTasks?.length)||
+  child.runs.some(x=>!x.completedAt)||child.subagents.some(x=>r105Pending(x,run.id))||
+  child.turnItems.some(x=>x.runId===run.id&&["running","queued","pending","starting","waiting"].includes(x.status)))return
+ if(!child.messages?.some(x=>x.runId===run.id&&x.role==="assistant"&&x.streaming===false&&x.text?.trim()))return
+ return run.id
+}
+function* r112Reconcile(f,w,r,now,checks,getPolicy,policy){
+ if(!f.r112Finalize||r.status!=="running"||w.runtimeRequests.some(x=>x.status==="pending"))return false
+ for(const task of w.subagents){
+  if(task.origin!=="app_owned"||task.runId!==r.id||task.status!=="running"||task.cancelledRunId||task.completionDelivery||!task.childThreadId)continue
+  if(!(now-Date.parse(task.startedAt)>=10000))continue
+  const last=checks.get(task.id)
+  if(last&&now-last.at<10000)continue
+  checks.set(task.id,{at:now,attempts:last?.attempts||0})
+  const child=yield*f.getThreadProjection(task.childThreadId)
+  const id=r112Ready(child,w,task)
+  if(!id||last?.attempts>=2)continue
+  if((yield*getPolicy()).r11Policy!==policy)return true
+  checks.set(task.id,{at:now,attempts:1+(last?.attempts||0)})
+  if(r11Stops.has(r.id))return false
+  yield*f.r112Finalize(task.childThreadId,id)
+  return true
+ }
+ return false
+}
+function r112Policy(w,r,now,sent){
+ const recent=w.runs.filter(x=>x.completedAt&&Date.parse(x.completedAt)>=now-1800000&&sent.has(x.id))
+ const skipped=new Set(),last={},failures={}
+ for(const x of w.runs){
+  const key=x.providerInstanceId,t=Date.parse(x.completedAt||x.startedAt)
+  if(!key||!Number.isFinite(t)||x.id===r.id)continue
+  last[key]=Math.max(t,last[key]||0)
+  if(t>=now-1800000&&x.status==="failed")failures[key]=(failures[key]||0)+1
+  if(t>=now-600000&&(sent.has(x.id)||x.status==="failed"&&x.manualContinuationOfRunId))skipped.add(key)
+ }
+ return {last,failures,skipped,limit:recent.length>=3}
+}
+function r112Duplicate(w,r,command){
+ if(!r.manualContinuationOfRunId&&!w.subagents.some(x=>x.completionDelivery?.observedByRunId===r.id))return false
+ const ids=new Set()
+ for(let a=r;a?.manualContinuationOfRunId&&!ids.has(a.manualContinuationOfRunId);){
+  const id=a.manualContinuationOfRunId
+  if(!r11Cut.has(id))break
+  ids.add(id);a=w.runs.find(x=>x.id===id)
+ }
+ for(const id of r113Chain(w,r))if(id!==r.id)ids.add(id)
+ const token=String(command.commandId).match(/:delegate-task:(t3r2-[0-9a-f]{32})$/)?.[1]
+ return w.subagents.some(x=>ids.has(x.runId)&&x.origin==="app_owned"&&(
+  token&&String(x.id).endsWith("%3A"+token)||
+  x.providerInstanceId===command.modelSelection.instanceId&&x.model===command.modelSelection.model&&x.prompt&&x.prompt===command.task))
+}
+
+import {createHash as r11Digest} from "node:crypto";
+const r11Router=r8Router(), r11Started=Date.now(),r11Stops=new Set(),r11Cut=new Map(),r112Rejected=new Set()
+function r11Guard(w,r){
+ if(!r||w.thread.snoozedUntil&&Date.parse(w.thread.snoozedUntil)>Date.now()||r8Recovery(w,r)||w.thread.delegatedFrom||w.thread.workflowRun||w.thread.guestShare||r.delegatedTaskId)return "state"
+ const dc=r.delegatedCompletion,own=w.subagents.filter(x=>x.runId===r.id)
+ if(dc&&(!own.length||dc.delivery!=null||dc.disposition!=="open"&&!(dc.disposition==="stopped"&&r.status==="interrupted"&&r11SafeRequest(w,r))))return "delivery"
+ if(own.some(x=>x.status!=="completed"||!x.completedAt||r105Pending(x,r.id)))return "receipt"
+ if(w.runs.some(x=>x.ordinal>r.ordinal||x.id!==r.id&&x.status==="waiting"))return "newer"
+ if(w.providerThreads.some(x=>x.pendingBackgroundTasks?.length)||w.subagents.some(x=>r105Pending(x,r.id)))return "children"
+ if(w.turnItems.some(x=>x.runId===r.id&&["command_execution","dynamic_tool","mcp_tool_call","file_change","subagent","web_search","image_generation"].includes(x.type)&&!(x.status==="completed"||x.status==="failed"&&x.completedAt)))return "tools"
+ if(w.thread.limitRecovery?.runId===r.id&&w.thread.limitRecovery.autoResume||r11Stops.has(r.id))return "user"
+ return ""
+}
+function r11Rules(raw,project,id){
+ try{
+  const all=JSON.parse(raw),cfg=r113Config(all,project,id)
+  return cfg?.enabled===true&&Array.isArray(cfg.allowed)&&!all.pins.includes(id)?cfg:null
+ }catch{return null}
+}
+function r11Choice(ps,cfg,r,limited,seen,ranking={}){
+ const rows=r11Router.rows(ps,r.modelSelection,Date.now(),cfg)
+ const source=ranking.verifiedSource||rows.find(x=>x.id===r.providerInstanceId)
+ if(!source?.manual||!r11Router.authorized(source,cfg)||!limited&&!source.low5h)return
+ const pool=rows.filter(x=>x.identity!==source.identity&&!seen.has(x.id)&&!x.global&&(!ranking.reentry?.has(x.identity)||x.session===null||x.session>=25))
+ const free=pool.filter(x=>!ranking.reserved?.has(x.identity))
+   const pick=items=>r11Router.pick(items,cfg,{draft:true,empty:true,rank:true,...ranking})
+   const loads={...ranking.busy}
+   for(const x of rows)if(x.identity)loads[x.id]=rows.filter(y=>y.identity===x.identity).reduce((n,y)=>n+(ranking.busy?.[y.id]||0),0)
+   ranking.busy=loads
+   return pick(free)||pick(pool)
+}
+function r11SafeRequest(w,r){
+ const requests=w.turnItems.filter(x=>x.runId===r.id&&x.type==="run_interrupt_request")
+ return requests.length===1&&requests[0].message==="R11 quota handoff"&&requests[0].status==="completed"
+}
+const r113AuthClaims=new Map()
+function r113Record(thread,run,reason,target=null){
+ if(typeof r111Journal!=="function")return
+ const db=r111Journal(),key=JSON.stringify([reason,target])
+ if(r113Last.get(run)===key)return
+ if(!r113Last.size)db.exec("CREATE TABLE IF NOT EXISTS r113_decisions(thread TEXT,run TEXT,at INTEGER,reason TEXT,target TEXT); CREATE INDEX IF NOT EXISTS r114_decision_idx ON r113_decisions(thread,at); DELETE FROM r113_decisions WHERE at<(unixepoch()-14*86400)*1000")
+ db.prepare("INSERT INTO r113_decisions VALUES(?,?,?,?,?)").run(thread,run,Date.now(),reason,target)
+ r113Last.set(run,key)
+ if(r113Last.size>512)r113Last.delete(r113Last.keys().next().value)
+}
+const r113Last=new Map()
+function r11Worker(f,u,p,registry){
+ const sources=new Map(),invalid=new Map()
+ const pending=new Map(),sent=new Set(),cool=new Map(),checks=new Map()
+ const probes=new Map(),reserves=new Map(),reentry=new Map()
+ let hydrated=false
+ const step=G(function*(){
+  const policy=(yield*p.getSettings).r11Policy
+  if(!policy)return
+  if(!hydrated){r111Hydrate(pending,sent);hydrated=true}
+  const now=Date.now()
+  for(const [id,ts] of r11Cut)if(now-ts>14*86400000){pending.delete(id);sent.delete(id);cool.delete(id);r11Cut.delete(id);r11Stops.delete(id)}
+  for(const id of r112Rejected){
+   if(!r11Stops.has(id)&&pending.has(id)&&!sent.has(id)){
+    r111Mark(id,"rejected")
+    pending.delete(id);r11Cut.delete(id)
+    for(const [key,v] of reserves)if(v.run===id)reserves.delete(key)
+   }
+   r112Rejected.delete(id)
+  }
+  const shell=yield*f.getShellSnapshot({location:"active"})
+  for(const [key,v] of probes)if(now-v.at>3600000)probes.delete(key)
+  for(const [key,v] of reserves)if(now-v.at>30000||!shell.threads.some(x=>x.latestRunId===v.run&&["running","interrupted"].includes(x.status)))reserves.delete(key)
+  const busy=Object.create(null),failures=Object.create(null)
+  for(const x of shell.threads){
+   const name=x.modelSelection?.instanceId
+   if(name&&x.status==="failed"&&["provider_error","transport_error"].includes(x.lastErrorClass)&&Date.parse(x.latestRunCompletedAt)>now-300000)failures[name]=(failures[name]||0)+1
+  }
+  for(const item of shell.threads)if(["running","starting","preparing"].includes(item.status)&&item.modelSelection?.instanceId){
+   const key=item.modelSelection.instanceId
+   busy[key]=(busy[key]||0)+1
+  }
+  let ps
+  for(const s of shell.threads){
+   if(s.delegatedFrom||s.workflowRun||s.pendingGuestMessageCount||s.pendingBackgroundTasks?.length||s.status==="running"&&s.latestRunStopRequested)continue
+   const cfg=r11Rules(policy,s.projectId,s.id)
+   const report=(reason,target)=>r113Record(s.id,s.latestRunId,reason,target)
+   if(!cfg&&s.latestRunId&&(s.status==="running"||s.lastErrorClass==="usage_limit")){
+    let pins=[];try{pins=JSON.parse(policy).pins||[]}catch{}
+    report(pins.includes(s.id)?"locked":"no_grant")
+   }
+   if(cfg&&s.pendingRuntimeRequest&&s.latestRunId){report("approval");continue}
+   if(!cfg||!s.latestRunId||s.archivedAt||s.settledOverride==="settled"||s.pendingRuntimeRequest||!["running","failed","interrupted"].includes(s.status))continue
+   const waiting=typeof r114Waiting!=="undefined"&&r114Waiting.get(s.latestRunId)
+   if(waiting){
+    const d=waiting.details
+    if(d.thread!==s.id||d.project!==s.projectId||s.latestRunStopRequested||r11Stops.has(s.latestRunId)||now-waiting.at>86400000||waiting.outcome==="refused"){report("review");continue}
+    if(now-r11Started<10000||now-(waiting.last||0)<30000)continue
+    waiting.last=now
+    const result=r114Receipt(s.latestRunId,s.id)
+    if(result==="accepted"||result==="observed"){r111Mark(s.latestRunId,"sent");r114Waiting.delete(s.latestRunId);report("observed",waiting.target);continue}
+    if(result!=="absent"||s.status!=="interrupted"){report("review");continue}
+    const check=yield*f.getThreadProjection(s.id),old=check.runs.find(z=>z.id===s.latestRunId)
+    if(!old||old.status!=="interrupted"||old.ordinal!==d.ordinal||old.providerInstanceId!==d.source||old.modelSelection?.model!==d.model||!r11SafeRequest(check,old)||r11Guard(check,old)){report("review");continue}
+    pending.set(old.id,{at:waiting.at,refs:JSON.parse(waiting.workers)})
+    sent.delete(old.id);r114Waiting.delete(old.id)
+    report("reconciled")
+   }
+   if(s.status==="failed"&&!["usage_limit","provider_error"].includes(s.lastErrorClass)||s.status==="interrupted"&&!pending.has(s.latestRunId)||sent.has(s.latestRunId))continue
+   if(s.status==="failed"&&!r11Cut.has(s.latestRunId)&&!(Date.parse(s.latestRunCompletedAt)>=r11Started))continue
+   ps??=yield*registry.getProviders
+   if(!s.modelSelection?.instanceId?.startsWith("codex_"))continue
+   const preview=r11Router.rows(ps,s.modelSelection,now,cfg)
+   const failedAuth=s.status==="failed"&&s.lastErrorClass==="provider_error"
+   const snapshot=preview.find(x=>x.id===s.modelSelection.instanceId)
+   if(s.status==="running"&&snapshot?.manual&&r11Router.authorized(snapshot,cfg)){
+    sources.set(s.latestRunId,snapshot)
+    if(sources.size>512)sources.delete(sources.keys().next().value)
+   }
+   const origin=snapshot?.manual?snapshot:failedAuth&&snapshot&&sources.get(s.latestRunId)
+   if(!origin||origin.id!==s.modelSelection.instanceId){report("identity_unknown");continue}
+   if(failedAuth&&sources.has(s.latestRunId)&&sources.get(s.latestRunId).key!==origin.key){report("identity_changed");continue}
+   if(!r11Router.authorized(origin,cfg)){report("source_not_authorized");continue}
+   const check=preview.find(x=>{
+    if(!r11Router.authorized(x,cfg)||now-(checks.get(x.id)||0)<60000)return false
+    if(x.id!==origin.id&&s.status==="running"&&!origin.low5h&&!(origin.session>15&&origin.session<=20))return false
+    const limits=ps.find(y=>y.instanceId===x.id)?.usageLimits
+    return !limits||!(Date.parse(limits.checkedAt)>now-(x.id===origin.id?90000:300000))||limits.windows?.some(z=>Date.parse(z.resetsAt)<=now)
+   })
+   if(check){checks.set(check.id,now);yield*registry.refreshInstance(check.id);ps=yield*registry.getProviders}
+   if(s.status==="running"&&!check&&!origin.low5h){report("healthy");continue}
+   if(check&&r11Router.rows(ps,s.modelSelection,Date.now(),cfg).find(x=>x.id===origin.id)?.key!==origin.key&&!failedAuth)continue
+   const w=yield*f.getThreadProjection(s.id)
+   const r=w.runs.find(x=>x.id===s.latestRunId)
+   if(!r||r.status!==s.status||!r.providerInstanceId?.startsWith("codex_")||r.providerInstanceId!==origin.id)continue
+   if(failedAuth){
+    const err=w.turnItems.find(x=>x.runId===r.id&&x.type==="error")?.failure
+    if(!r113Revoked(err)){report("non_recoverable_error");continue}
+    invalid.set(origin.identity,Date.parse(r.completedAt)||now)
+   }
+   const why=r11Guard(w,r)
+   if(pending.get(r.id)&&now-pending.get(r.id).at>86400000){report("review");continue}
+   if(why){
+    const previewTarget=origin.low5h?r11Choice(ps,cfg,r,false,new Set(),{busy,reserved:new Set(reserves.keys()),reentry}):null
+    report(why,previewTarget?.id)
+    if(["receipt","children"].includes(why)&&!r11Stops.has(r.id))yield*r112Reconcile(f,w,r,now,probes,()=>p.getSettings,policy)
+    continue
+   }
+   const chain=r113Chain(w,r),refs=w.subagents.filter(x=>chain.has(x.runId)).map(x=>x.id)
+   const cut=pending.get(r.id),limited=r.status==="failed"
+   if(r.status==="interrupted"&&(!cut||!r11SafeRequest(w,r)||cut.refs?.some(id=>!refs.includes(id))))continue
+   const rank=r112Policy({...w,runs:w.runs.filter(x=>chain.has(x.id))},r,now,sent)
+   for(const id of Object.keys(failures))rank.failures[id]=Math.max(rank.failures[id]||0,failures[id])
+   if(rank.limit){report("rate_limit");continue}
+   const seen=new Set(rank.skipped)
+   for(const row of preview)if(invalid.has(row.identity)){
+    const fresh=Date.parse(ps.find(z=>z.instanceId===row.id)?.usageLimits?.checkedAt)
+    if(row.eligible&&fresh>invalid.get(row.identity))invalid.delete(row.identity)
+    else seen.add(row.id)
+   }
+   for(const old of w.runs){
+    if(!sent.has(old.id)||!(Date.parse(old.completedAt)>=now-86400000))continue
+    const row=preview.find(x=>x.id===old.providerInstanceId)
+    if(row?.identity&&row.session!==null&&row.session<25)seen.add(row.id)
+   }
+   const reserved=new Set([...reserves].filter(([k,v])=>v.run!==r.id).map(([k])=>k))
+   for(const row of preview)if(row.identity&&reentry.has(row.identity)&&row.session>=25&&now-reentry.get(row.identity)>=600000)reentry.delete(row.identity)
+   for(const row of preview)if(row.identity&&reentry.has(row.identity)&&now-reentry.get(row.identity)<600000)seen.add(row.id)
+   for(let x=r;x?.manualContinuationOfRunId;){
+    const prev=w.runs.find(y=>y.id===x.manualContinuationOfRunId)
+    if(!prev||seen.has(prev.providerInstanceId)||!sent.has(prev.id)||Date.parse(prev.completedAt)<now-1800000)break
+    seen.add(prev.providerInstanceId);x=prev
+   }
+   if(limited&&!cool.has(r.id))cool.set(r.id,now)
+   const target=r11Choice(ps,cfg,r,limited||!!cut,seen,{...rank,busy,reserved,reentry,verifiedSource:failedAuth?origin:null})
+   report(target?(failedAuth?"auth_handoff":"selected"):"no_candidate",target?.id)
+   if(limited&&s.latestRunStopRequested&&!cut)continue
+   if((yield*p.getSettings).r11Policy!==policy)return
+   if(r.status==="running"){
+    if(r11Stops.has(r.id)||!target||cut||!r.startedAt||now-Date.parse(r.startedAt)<3000)continue
+    r111Mark(r.id,"cut",target.id,w.subagents,w,r)
+    if(target.identity)reserves.set(target.identity,{at:now,run:r.id})
+    pending.set(r.id,{at:now,refs})
+    r11Cut.set(r.id,now)
+    yield*u.dispatch({type:"run.interrupt",commandId:I.make("r11-cut:"+r.id),threadId:s.id,runId:r.id,reason:"R11 quota handoff"})
+   }else{
+    const recovered=!failedAuth&&!target&&r11Router.rows(ps,r.modelSelection,now,cfg).find(x=>x.id===r.providerInstanceId&&x.eligible&&!x.low5h&&r11Router.authorized(x,cfg)&&Date.parse(ps.find(y=>y.instanceId===x.id)?.usageLimits?.checkedAt)>(cut?.at??cool.get(r.id))&&Date.parse(s.usageLimitResetAt)<=now)
+    if(r11Stops.has(r.id)||!target&&!recovered)continue
+    const selection={...r.modelSelection,instanceId:(target||recovered).id}
+    if(failedAuth)r113AuthClaims.set(r.id,selection.instanceId)
+    r111Mark(r.id,"requested",selection.instanceId,w.subagents,w,r)
+    if(target?.identity)reserves.set(target.identity,{at:now,run:r.id})
+    sent.add(r.id)
+    r11Cut.set(r.id,now)
+    yield*u.dispatch({type:"message.dispatch",commandId:I.make("r11-resume:"+r.id),messageId:T.make("r11-resume:"+r.id),threadId:s.id,manualContinuationOfRunId:r.id,modelSelection:selection,text:"Continue where you left off. Check original user requirements and prior receipts first. Reuse completed work, never redispatch these acknowledged worker IDs: "+refs.join(", ")+". Check tool outcomes, file changes and approvals against the last checkpoint. Keep original permissions. Never repeat an operation of uncertain outcome or restart a cancelled task. If already done, summarize and stop.",attachments:[],dispatchMode:{type:"start_immediately"},createdBy:"agent",creationSource:"server"})
+    if(target&&origin.identity)reentry.set(origin.identity,now)
+    r113AuthClaims.delete(r.id)
+    r111Mark(r.id,"sent")
+    report("sent",selection.instanceId)
+    busy[selection.instanceId]=(busy[selection.instanceId]||0)+1
+    pending.delete(r.id)
+   }
+  }
+ })
+ return step
+}

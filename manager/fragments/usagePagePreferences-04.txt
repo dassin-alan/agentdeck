@@ -1,0 +1,1317 @@
+const {WorkspaceQuotaCard,LocalQuotaPanel,ThreadStatsBlock,useT3QuotaRuns}=((Q,J,P,ie,t3HttpUrl)=>{
+function localQuotaRows(envs,now){
+ const result=[];
+ for(const [env,pres] of envs){
+  for(const provider of pres.serverConfig?.providers??[]){
+   if(provider.driver!=="codex"||!provider.enabled)continue;
+   const id=provider.instanceId;
+   const key=JSON.stringify([env,id]);
+   const label=provider.displayName?.trim();
+   const name=label&&!label.includes("@")?label:id;
+   const data=provider.usageLimits;
+   const at=Date.parse(data?.checkedAt);
+   const failure=!provider.installed?"未安装":data?.needsUsageAccess?"未授权":data?.unavailable?"读取失败":!data?.windows?.length?"暂无数据":null;
+   const stale=!Number.isFinite(at)||now-at>15*60000;
+   function get(kind){
+    const options=(data?.windows??[]).filter(win=>win.kind===kind&&win.id!=="individual");
+    const win=options.length===1?options[0]:options.find(x=>x.windowDurationMins===(kind==="weekly"?10080:300));
+    if(failure||!win||!Number.isFinite(win.usedPercent)||win.usedPercent<0||win.usedPercent>100)return null;
+    const reset=Date.parse(win.resetsAt);
+    const expired=Number.isFinite(reset)&&reset<=now;
+    return {left:J(win),reset,expired};
+   }
+   const session=get("session"),weekly=get("weekly");
+   const weeklyOnly=name.toLowerCase()==="pro"&&!!weekly&&!session&&!data.windows.some(w=>w.kind==="session"&&w.id!=="individual");
+   const blocked=weekly?.left===0&&!weekly.expired;
+   const state=failure||(session?.expired||weekly?.expired||stale?"待刷新":blocked?"周额度用尽":session?.left===0?"短期用尽":weeklyOnly?"仅周额度":!weekly||!session?"数据不全":"");
+   const active=globalThis.__t3LocalQuotaLast===key;
+   result.push({name,key,env,active,at,session,weekly,state,blocked,stale,weeklyOnly});
+  }
+ }
+ return result;
+}
+function localQuotaClock(at){
+ return Number.isFinite(at)?new Date(at).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
+}
+function localQuotaReset(win,now){
+ if(!win||!Number.isFinite(win.reset))return "—";
+ if(win.expired)return "待刷新";
+ const n=Math.ceil((win.reset-now)/60000),d=Math.floor(n/1440),h=Math.floor(n%1440/60),m=n%60;
+ return (d?d+"天 ":"")+(h?h+"小时 ":"")+(m&&!d?m+"分":!d&&!h?"<1分":"");
+}
+function localQuotaOrder(rows,sort){
+ const score=(r,k)=>r.stale||!r[k]||r[k].expired?-1:k==="session"&&r.blocked?0:r[k].left;
+ return rows.slice().sort((a,b)=> (sort==="current"?Number(b.active)-Number(a.active):sort==="name"?0:score(b,sort)-score(a,sort))||a.name.localeCompare(b.name,"zh-CN",{numeric:true}));
+}
+// No credentials, message contents, or model calls. One coordinator per environment.
+function quotaInfo(p){
+ const d=p.usageLimits;
+ if(!p.enabled||!p.installed||!p.instanceId||!["codex","antigravity"].includes(p.driver)||
+    p.auth?.status==="unauthenticated"||d?.needsUsageAccess||d?.unavailable?.reason==="unsupported"||
+    (p.driver==="antigravity"&&["agent-platform","gemini-api-key"].includes(p.auth?.type)))return null;
+ const windows=(d?.windows||[]).filter(w=>["session","weekly"].includes(w.kind)&&Number.isFinite(w.usedPercent)&&w.usedPercent>=0&&w.usedPercent<=100&&
+  (p.driver==="codex"?w.id!=="individual":!/^3p-/i.test(w.id||"")&&(/^gemini-/i.test(w.id||"")||/^(gemini\b|session$|weekly$)/i.test(w.label?.trim()||""))));
+ return {id:p.instanceId,driver:p.driver,stamp:Date.parse(d?.checkedAt)||0,valid:!d?.unavailable&&windows.length>0,
+  failed:!!d?.unavailable,resets:windows.map(w=>[w.kind,Date.parse(w.resetsAt)]).filter(x=>Number.isFinite(x[1]))};
+}
+function quotaRunChanges(state,runs){
+ const result=new Set(),first=!state.size;
+ for(const r of runs||[]){
+  if(!r?.id||r.remoteChild)continue;
+  const prior=state.get(r.id);
+  if(!first&&prior&&prior!==r.status&&r.startedAt!=null&&r.providerInstanceId&&
+   ["completed","failed","cancelled","interrupted"].includes(r.status)&&
+   ["running","starting","preparing","waiting","queued","pending"].includes(prior))result.add(r.providerInstanceId);
+  state.set(r.id,r.status);
+ }
+ while(state.size>512)state.delete(state.keys().next().value);
+ return result;
+}
+function createQuotaSync({now=Date.now,visible,request,notify=()=>{}}){
+ const entries=new Map(),budget=[],limitedUntil=new Map();
+ let opts={},batch=null,flash="",until=0,gap=0,settle=0,manualAfter=0;
+ const pending=()=>[...entries.values()].filter(x=>x.flight||x.manual);
+ function tell(text){flash=text;until=now()+4500}
+ function finish(s,ok,delay=0){
+  const f=s.flight;
+  s.flight=null;s.manual=false;
+  if(f)f.cancelled=true;
+  f?.release?.();
+  if(ok){s.failures=0;s.retry=0;s.error=""}
+  else{
+   s.retry=now()+Math.max(delay,[60000,180000,600000,900000][Math.min(s.failures++,3)]);
+   if(delay>0&&Number.isFinite(delay))limitedUntil.set(s.id,s.retry);
+   s.error=delay?"稍后重试":"暂未收到新数据";
+  }
+  if(batch?.left.delete(s.id)){
+   if(ok)batch.ok++;
+   if(!batch.left.size){
+    tell(batch.ok===batch.total?"已更新 "+batch.ok+" 个账号":"已更新 "+batch.ok+" 个 · "+(batch.total-batch.ok)+" 个待同步");
+    batch=null;
+   }
+  }
+ }
+ function discard(s){
+  if(s.flight||s.manual)finish(s,false);
+  entries.delete(s.id);
+ }
+ function update(list,options){
+  if(opts.active!==options.active||!opts.online)settle=now()+500;
+  opts={active:options.active,open:options.open,online:options.online};
+  const seen=new Set();
+  if(opts.online)for(const p of list){
+   const info=quotaInfo(p);if(!info)continue;
+   const {id,stamp,valid}=info;seen.add(id);
+   let s=entries.get(id);
+   if(s&&s.driver!==info.driver){discard(s);s=null}
+   if(!s){
+    s={id,driver:info.driver,stamp:0,last:0,retry:0,failures:0,reset:new Map(),end:0,error:""};
+    entries.set(id,s);
+   }
+   if(stamp<s.stamp&&stamp!==0)continue;
+   if(valid&&stamp&&stamp===s.stamp&&!s.good)s.good=stamp;
+   if(stamp>s.stamp){
+    s.stamp=stamp;
+    if(valid){s.good=stamp;s.end=0;s.retry=0;s.failures=0;s.error=""}
+    if(s.flight&&stamp>s.flight.baseline&&(valid||info.failed))finish(s,valid);
+    else if(s.manual&&!s.flight&&valid)finish(s,true);
+   }
+   if(!valid&&!stamp&&s.stamp){
+    // A missing timestamp is not a new identity. Keep the old high-water
+    // mark and cooldown even if a probe replaces the entire limits object.
+    if(s.flight||s.manual)finish(s,false);
+   }
+   if(valid&&stamp)s.snapshot={checkedAt:p.usageLimits.checkedAt,windows:p.usageLimits.windows.map(w=>({...w}))};
+   else s.snapshot=null;
+   s.valid=valid;
+   const resets=new Map();
+   for(const [kind,at] of info.resets){
+    const k=kind+":"+at;resets.set(k,s.reset.get(k)||{at,next:at+3000,n:0});
+   }
+   s.reset=resets;
+  }
+  for(const s of entries.values())if(!seen.has(s.id))discard(s);
+  if(!opts.online){batch=null;flash="";until=0}
+  pump();
+ }
+ function reason(s,t){
+  if(s.flight||t<s.retry||t<limitedUntil.get(s.id))return 9;
+  if(s.manual)return 0;
+  if(t<settle||t-s.last<30000)return 9;
+  if(s.end&&t>=s.end||[...s.reset.values()].some(r=>t>=r.next))return 1;
+  if(s.end)return 9;
+  if([...s.reset.values()].some(r=>r.n>0&&r.n<3))return 9;
+  const active=s.id===opts.active;
+  if(!s.valid||!s.good||t-s.good>=(active?60000:opts.open?180000:360000))return active?2:3;
+  return 9;
+ }
+ function pump(){
+  const t=now();
+  for(const [id,until] of limitedUntil)if(t>=until)limitedUntil.delete(id);
+  for(const s of entries.values())if(s.flight&&t>=s.flight.deadline)finish(s,false);
+  if(!visible()){
+   if(batch&&t>=batch.expires)for(const s of entries.values())if(s.manual&&!s.flight)finish(s,false);
+   return;
+  }
+  if(!opts.online||t<gap||pending().filter(x=>x.flight).length>=2)return;
+  while(budget.length&&budget[0]<=t-60000)budget.shift();
+  let s,rank=9;
+  for(const item of entries.values()){
+   const r=reason(item,t);
+   if(r<rank||r===rank&&s&&((item.id===opts.active&&rank===0)||(rank>0&&item.last<s.last))){s=item;rank=r}
+  }
+  if(!s||rank>0&&budget.length>=6)return;
+  gap=t+500;
+  if(rank)budget.push(t);
+  s.last=t;s.end=0;
+  for(const r of s.reset.values())if(t>=r.next){
+   r.n++;r.next=r.n===1?t+30000:r.n===2?t+90000:Infinity;
+  }
+  const f=s.flight={baseline:s.stamp,deadline:t+35000,ack:false};
+  const cb=(ok,delay=0)=>{
+   if(s.flight!==f)return;
+   if(!ok)finish(s,false,delay);
+   else {f.ack=true;f.deadline=Math.min(f.deadline,now()+15000)}
+   notify();
+  };
+  try{request(s.id,cb,f,rank===0)}catch{cb(false)}
+  notify();
+ }
+ function manual(){
+  if(!opts.online||batch||!visible()||now()<manualAfter)return;
+  const targets=[...entries.values()].filter(s=>now()>=Math.max(s.retry,limitedUntil.get(s.id)||0)&&(!s.last||now()-s.last>=8000||s.flight));
+  if(!targets.length){tell("暂无可刷新账号 · 请稍后重试");notify();return}
+  batch={expires:now()+35000,total:targets.length,ok:0,left:new Set(targets.map(s=>s.id))};
+  for(const s of targets)s.manual=true;
+  manualAfter=now()+8000;pump();notify();
+ }
+ function status(){
+  const jobs=pending(),busy=jobs.length>0;
+  const message=batch?"正在刷新额度 · "+(batch.total-batch.left.size)+"/"+batch.total:
+   now()<until?flash:busy?(jobs.some(s=>s.flight?.ack)?"正在同步":"正在刷新"):"";
+  return {busy,message,count:entries.size,manualBusy:!!batch,errors:new Map([...entries].filter(([,s])=>s.error).map(([id,s])=>[id,s.error]))};
+ }
+ // Render a regressed valid snapshot using the last confirmed quota only, never reuse auth fields.
+ function display(list){
+  return list.map(p=>{
+   if(p.auth?.status==="unauthenticated"&&["codex","antigravity"].includes(p.driver))
+    return {...p,usageLimits:{needsUsageAccess:true,windows:[]}};
+   const s=entries.get(p.instanceId),info=quotaInfo(p);
+   if(info?.valid&&info.stamp>0&&s?.snapshot&&s.driver===info.driver&&info.stamp<s.stamp){
+    return {...p,usageLimits:s.snapshot};
+   }
+   return p;
+  });
+ }
+ return {update,pump,manual,status,display,ended(id){const s=entries.get(id);if(s)s.end=now()+5000},
+  dispose(){for(const s of entries.values())discard(s);opts={}}};
+}
+
+const t3QuotaHubs=new Map();
+function useT3QuotaRuns(env,thread,runs,children){
+ const seen=Q.useRef(null);
+ Q.useEffect(()=>{
+  if(!env||!thread||!Array.isArray(runs))return;
+  if(seen.current?.thread!==thread||seen.current.env!==env)seen.current={env,thread,map:new Map(),children:new Map()};
+  const done=quotaRunChanges(seen.current.map,runs.slice(-512));
+  if(Array.isArray(children))for(const id of quotaRunChanges(seen.current.children,children.slice(-512)))done.add(id);
+  for(const id of done)t3QuotaHubs.get(env)?.sync.ended(id);
+ },[env,thread,runs,children]);
+}
+function quotaAge(at,now){
+ if(!Number.isFinite(at))return "待同步";
+ const sec=Math.max(0,Math.floor((now-at)/1000));
+ return sec<15?"刚刚更新":sec<60?sec+" 秒前更新":sec<3600?Math.floor(sec/60)+" 分钟前更新":Math.floor(sec/3600)+" 小时前更新";
+}
+function makeQuotaHub(env){
+ const views=new Map();
+ let view,timer,bus,garbage;
+ const visible=()=>!!view&&document.visibilityState==="visible"&&document.hasFocus()&&navigator.onLine!==false;
+ const changed=()=>{for(const v of views.values())v.update(Date.now())};
+ const peerTimes=new Map();
+ try{
+  bus=new BroadcastChannel("t3.quota.v29");
+  bus.onmessage=({data})=>{
+   if(data?.env===env&&typeof data.id==="string"&&Number.isFinite(data.at))peerTimes.set(data.id,data.at);
+  };
+ }catch{}
+ function request(id,cb,f,manual){
+  const send=async()=>{
+   if(f.cancelled||!visible()||!view)return cb(false);
+   const t=Date.now();
+   if(t-(peerTimes.get(id)||0)<(manual?8000:30000))return cb(true);
+   try{
+    bus?.postMessage({env,id,at:t});
+    const result=await view.refresh({environmentId:env,input:{instanceId:id,limitsOnly:true,fresh:true}});
+    cb(result?._tag!=="Failure",Number(result?.retryAfterMs)||0);
+   }catch(err){cb(false,Number(err?.retryAfterMs)||0)}
+  };
+  if(!navigator.locks?.request)return void send();
+  navigator.locks.request("t3.quota.v29:"+JSON.stringify([env,id]),{ifAvailable:true},lock=>{
+   if(f.cancelled)return;
+   if(!lock)return cb(true);
+   return new Promise(resolve=>{f.release=resolve;void send()});
+  }).catch(()=>cb(false));
+ }
+ const sync=createQuotaSync({request,visible,notify:changed});
+ let lastMessage="";
+ function pulse(){
+  clearTimeout(timer);
+  if(!view)return;
+
+  sync.pump();
+  const next=sync.status();
+  if(lastMessage!==next.message){lastMessage=next.message;changed()}
+  if(visible())timer=setTimeout(pulse,500);
+  else if(next.busy)timer=setTimeout(pulse,2000);
+ }
+ function wake(){pulse();changed()}
+ const events=[[window,"focus"],[window,"online"],[window,"blur"],[window,"offline"],[document,"visibilitychange"]];
+ function attach(key){
+  clearTimeout(garbage);
+  if(!views.size)for(const [target,event] of events)target.addEventListener(event,wake);
+  return ()=>{
+   views.delete(key);view=Array.from(views.values()).at(-1);
+   if(view){sync.update(view.providers,view);return}
+   clearTimeout(timer);
+   for(const [target,event] of events)target.removeEventListener(event,wake);
+   garbage=setTimeout(()=>{sync.dispose();bus?.close();t3QuotaHubs.delete(env)},36000);
+  };
+ }
+ return {sync,attach,set(key,v){
+  view=v;views.set(key,v);sync.update(v.providers,v);pulse();
+ }};
+}
+function useQuotaSync(env,providers,online,active,open,refresh,update){
+ const key=Q.useRef({});
+ const [,redraw]=Q.useState(0);
+ Q.useEffect(()=>{
+  if(!env||!refresh)return;
+  const hub=t3QuotaHubs.get(env)||makeQuotaHub(env);
+  t3QuotaHubs.set(env,hub);
+  const detach=hub.attach(key.current);
+  redraw(x=>x+1);
+  return detach;
+ },[env,!!refresh]);
+ Q.useEffect(()=>{
+  if(!refresh)return;
+  const hub=t3QuotaHubs.get(env);
+  if(!hub)return;
+  hub.set(key.current,{providers:providers||[],online,active,open,refresh,update});
+  redraw(x=>x+1);
+ },[env,providers,online,active,open,refresh,update]);
+ const sync=refresh&&t3QuotaHubs.get(env)?.sync;
+ return {...sync?.status(),display:online&&sync?.display,manual:()=>sync?.manual()};
+}
+// All enabled Antigravity instances, scoped to this workspace's provider snapshot.
+function workspaceGeminiRows(env,providers,now){
+ const out=[];
+ for(const p of providers){
+  if(p.driver!=="antigravity"||!p.enabled)continue;
+  const id=p.instanceId;
+  const raw=(p.displayName||"").trim();
+  const clean=raw&&!raw.includes("@")?raw.replace(/\bgemini\b/ig,"").replace(/\s+/g," ").trim():"";
+  const name=clean||(id==="antigravity"?"A1":/^antigravity_(\d+)$/.test(id)?"A"+id.slice(12):id);
+  const d=p.usageLimits,at=Date.parse(d?.checkedAt),stale=!Number.isFinite(at)||now-at>9e5;
+  const st=!p.installed?"未安装":d?.needsUsageAccess?"未授权":d?.unavailable?"读取失败":!d?.windows?.length?"待同步":null;
+  const ws=st?[]:d.windows.filter(w=>!/^3p-/i.test(w.id||"")&&(/^gemini-/i.test(w.id||"")||/^(gemini\b|session$|weekly$)/i.test(w.label?.trim()||"")));
+  const read=k=>{
+   const ms=ws.filter(w=>w.kind===k);if(!ms.length)return null;
+   let sel=null;
+   for(const w of ms){
+    if(!Number.isFinite(w.usedPercent)||w.usedPercent<0||w.usedPercent>100)return null;
+    const reset=Date.parse(w.resetsAt),expired=Number.isFinite(reset)&&reset<=now;
+    const v={left:J(w),reset,expired,multiple:ms.length>1};
+    if(expired)return v;
+    if(!sel||w.usedPercent>sel.used)sel={...v,used:w.usedPercent};
+   }
+   return sel;
+  };
+  const session=read("session"),weekly=read("weekly");
+  out.push({key:JSON.stringify([env,id]),name,gemini:true,at,stale,session,weekly,blocked:weekly?.left===0&&!weekly.expired&&!stale,state:st||"未提供"});
+ }
+ out.sort((a,b)=>a.name.localeCompare(b.name,"zh-CN",{numeric:true})||a.key.localeCompare(b.key));
+ return out;
+}
+function workspaceGeminiCaption(row,kind,online,now){
+ const w=row[kind];
+ return !online?"已断开":!w?row.state:row.stale||w.expired?"待刷新":kind==="session"&&row.blocked?"周已用尽":w.multiple?"最低剩余":Number.isFinite(w.reset)?localQuotaReset(w,now):"重置未知";
+}
+function compactQuotaReset(w,now){
+ if(!w||!Number.isFinite(w.reset)||w.expired)return "";
+ const n=Math.max(1,Math.ceil((w.reset-now)/6e4)),d=Math.floor(n/1440),h=Math.floor(n%1440/60),m=n%60;
+ return d?(h?d+"d"+h+"h":d+"d"):h?(m?h+"h"+m+"m":h+"h"):m?m+"m":"<1m";
+}
+function r9Summary(providers,rows,online){
+ const latest=new Map()
+ for(const r of rows){
+  const p=providers.find(p=>JSON.stringify([r.env,p.instanceId])===r.key)
+  const a=p?.auth
+  if(!online||a?.status!=="authenticated"||!a.workspaceId||!a.email||!Number.isFinite(r.at)||r.at>Date.now()+30000||r.stale)continue
+  const id=JSON.stringify([a.workspaceId,a.email.trim().toLowerCase()])
+  if(!latest.has(id)||r.at>latest.get(id).at)latest.set(id,r)
+ }
+ const mean=k=>{
+  const values=[...latest.values()].map(r=>r[k]).filter(w=>w&&!w.expired&&w.reset>Date.now()&&Number.isFinite(w.left))
+  return {n:values.length,pct:values.length?Math.round(values.reduce((v,w)=>v+w.left,0)/values.length)+"%":"—"}
+ }
+ return {session:mean("session"),weekly:mean("weekly")}
+}
+function useR9Panel(props,open,setOpen,root){
+ const h=Q.createElement,binding=JSON.stringify([props.env,props.r8Thread??null])
+ const [,refresh]=Q.useReducer(x=>x+1,0)
+ const [tab,setTab]=Q.useState(""),[all,more]=Q.useState(false)
+ const [detail,inspect]=Q.useState("")
+
+ Q.useLayoutEffect(()=>{
+  const redraw=()=>refresh()
+  const reveal=e=>{
+   if(e.detail.binding!==binding||!root.current||e.detail.found)return
+   e.detail.found=true;setOpen(true);setTab(prev=>prev==="settings"?"":"settings")
+   requestAnimationFrame(()=>{
+    const panel=root.current?.querySelector(".r103-settings")||root.current?.querySelector(".r9-mode")
+    panel?.focus({preventScroll:true})
+    panel?.scrollIntoView?.({block:"nearest",inline:"nearest"})
+   })
+  }
+  const change=e=>{if(e.key==="t3.r9.open")setOpen(e.newValue!=="0")}
+  window.addEventListener("t3:r9:update",redraw);window.addEventListener("t3:r9:open",reveal);window.addEventListener("storage",change)
+  refresh()
+  return()=>{window.removeEventListener("t3:r9:update",redraw);window.removeEventListener("t3:r9:open",reveal);window.removeEventListener("storage",change)}
+ },[binding])
+ Q.useEffect(()=>{setTab("");inspect("");more(false)},[binding])
+ Q.useEffect(()=>{if(!open){setTab("");inspect("");more(false)}},[open])
+ const group=window.__t3R9?.get(binding),a=group?.size===1?[...group.values()][0]:null
+ const btn=(text,act,off=false,title=text,cls="")=>h("button",{type:"button",disabled:off,title,className:"r9-btn "+cls,onClick:e=>{e.stopPropagation();act()}},text)
+ const [info,report]=Q.useState(null)
+ Q.useEffect(()=>{
+  if(!a?.r11||!props.r8Thread||!props.online||typeof t3tsFetchStats!=="function")return
+  const stop=new AbortController()
+  let timer
+  const load=async()=>{
+   try{
+    const response=await t3tsFetchStats(props.r8Thread,stop.signal,true)
+    if(!stop.signal.aborted&&response?.threadId===props.r8Thread)report({binding,data:response.r114,at:Date.now()})
+   }catch{}
+   if(!stop.signal.aborted&&a.running&&a.low)timer=setTimeout(load,open?5000:15000)
+  }
+  if(a.running&&a.low||tab==="history"||tab==="settings")load()
+  return()=>{stop.abort();clearTimeout(timer)}
+ },[binding,props.online,a?.r11,a?.runId,a?.running,a?.low,open,tab])
+ const result=info?.binding===binding?info.data:null
+ const decision=result?.latest
+ const exact=decision?.run&&decision.run===a?.runId&&Date.now()-info.at<20000?decision:null
+ const label=id=>a?.rows.find(r=>r.id===id)?.name
+ const reasonText=({approval:"等待审批或答复",no_candidate:"暂无合格备选",receipt:"等待子任务回执",children:"等待子任务结束",tools:"等待工具结束",selected:"已选定接手账号",review:"交接状态待核对，已暂停重发",rate_limit:"已达到连续切换上限",identity_unknown:"身份待核验",source_not_authorized:"当前账号未获授权",observed:"已确认原续接",sent:"续接已提交",locked:"对话已锁定",no_grant:"未开启项目授权"})[exact?.reason]
+ const count=a?.available||0
+ const active=props.rows.find(r=>r.active&&!r.gemini)
+ const running=a?.active&&props.rows.find(r=>!r.gemini&&r.name===a.active)
+ const shown=a?.active||active?.name
+ const changed=!!a&&!!shown&&shown!==a.name
+ const status=a?.locked?"已锁定":a?.enabled&&a.pinned?"未授权":!a?.allowed.length?"配置 Auto":!a.enabled?"手动":a.enabled&&!a.rows.length?"核对中":count?"Auto · "+count+" 可用":a?.r11&&a?.blocked?"核对候选":"暂无可用账号"
+ const serverNote=a?.running&&a.low&&a.enabled&&!a.locked&&reasonText?reasonText+(label(exact.target)?" → "+label(exact.target):""):""
+ const issue=serverNote||(!props.online?"已断开":a?.locked?(a.legacy?"旧版锁定 · 点击解锁恢复 Auto":"本对话已锁定，解锁后可切换"):a?.enabled&&a?.explain?a.explain:a?.blocked?"运行、审批或准备期间暂不可切换":a?.enabled&&!count?"暂无候选 · 请检查额度、工作区和模型":null)
+ function reason(r){
+  if(!a||r.gemini)return r.gemini?"Antigravity · 仅查看额度":""
+  const item=a.rows.find(x=>x.id===JSON.parse(r.key)[1])
+  if(!item)return "正在核对账号"
+  if(item.global)return "全局入口仅可手动选择"
+  if(item.reason)return item.reason
+  if(a.scope&&a.scope!==item.scope)return a.allowed.includes(item.key)?"已授权其他工作区":"勾选即授权本项目历史和附件交接"
+  return ""
+ }
+ function name(r){
+  const id=JSON.parse(r.key)[1],item=!r.gemini&&a?.rows.find(x=>x.id===id)
+  if(!item)return h("span",{className:"t3cq-name"},r.name)
+  const checked=!!item.key&&a.allowed.includes(item.key)
+  const other=a.scope&&a.scope!==item.scope
+  const why=reason(r)||"允许本项目自动使用"
+  const blocked=a.locked||a.blocked||!item.manual
+  return h("div",{className:"r9-id",title:why},
+   h("label",{className:"r91-hit",title:why},h("input",{type:"checkbox",checked,disabled:item.global||!item.key||!checked&&!item.authorizable,title:why,"aria-label":"允许 "+r.name+" · "+why,onChange:()=>a.permit(item)})),
+   btn(r.name,()=>a.select(item),blocked,a.locked?"请先解锁":a.blocked?"工作中、排队或待处理":!item.manual?why:"下次发送使用 "+r.name,id===a.identity?"r9-selected":""))
+ }
+ const settings=()=>{setOpen(true);setTab(tab==="settings"?"":"settings")}
+ const mode=a?btn(status,()=>{setOpen(true);if(a.locked||!a.allowed.length||a.enabled&&!count){setTab("settings");return}a.toggle()},false,issue||"5小时剩余 ≤15% 时，等待安全交接，自动续接原任务","r9-mode"+(a.enabled?" r9-selected":"")):null
+ const selected=props.rows.find(x=>x.key===detail?.key)
+ const dataView=tab==="detail"&&selected?h("div",{className:a?"r91-detail":"r9-foot"},h("div",{className:"r9-extra",role:"status"},detail.label+" · "+selected.desc),btn("返回",()=>setTab(""))):null
+ const footer=a?h("div",{className:"r9-foot"},
+ a.enabled&&a.running&&a.low&&h("div",{className:"r9-extra",role:"status"},(serverNote||a.explain||"核对交接条件")+" · 工具 "+a.tools+" · 在途 "+a.workCount),
+ h("div",{className:"r9-flex"},btn(a.locked?"解锁":"锁定",a.lock,false,"锁定或解锁本对话"),
+ btn(tab==="history"?"返回":"恢复记录",()=>setTab(tab==="history"?"":"history")),
+ btn(tab==="settings"?"返回":"设置",settings)),
+ a.cp?.eligible&&h("div",{className:"r9-extra"},a.routeNote&&h("div",{role:"status"},a.routeNote),h("div",null,a.cp.summary),a.cp.reason?h("div",null,a.cp.reason):btn("确认并续接 · "+a.name,a.doResume,false,"调用 T3 原生恢复","r9-selected")),
+ changed&&h("div",{className:"r91-next",role:"status"},"当前 "+shown+" → 下次 "+a.name),
+ dataView,tab==="settings"&&h("div",{className:"r9-extra r103-settings",tabIndex:-1,role:"region","aria-label":"账号设置"},h("strong",null,a.inherited?"账号设置 · 继承默认池":"账号设置 · 项目独立"),h("div",null,"手动选号仅设优先账号。点击锁定才会暂停 Auto。"),h("div",null,exact&&reasonText?"后台 · "+reasonText+(label(exact.target)?" → "+label(exact.target):""):"预计候选 · "+(a.candidate||"无")),
+ a.preferred&&btn("取消优先",a.unprefer),a.missing>0&&h("div",{role:"status"},"有 "+a.missing+" 个授权身份未匹配，已排除。请核对登录后重新勾选。"),
+ a.migrate&&!a.inherited&&btn("本组使用默认池",a.migrate,a.blocked||a.locked,"仅对本项目或本组无项目对话授权，跨工作区交接历史和附件"),issue&&h("div",null,issue),a.reasons?.length>0&&!a.explain&&h("div",null,a.reasons.join("；")),h("div",null,"已授权 "+a.allowed.length+" 个 · 当前可用 "+count+" 个。Auto 在5小时剩余 ≤15% 或触发限额时等待安全交接。候选按额度和负载排序，以后台复核为准。手动停止后不会自动重发。勾选即允许该账号接收本项目的对话历史和附件，取消勾选即撤销后续自动交接。"),h("div",null,a.recovery),btn(a.enabled?"关闭 Auto":"开启 Auto",a.toggle,!a.enabled&&!a.allowed.length),btn("清除项目授权",a.clear,!a.allowed.length,"清除本项目授权","r91-clear")),
+ tab==="history"&&h("div",{className:"r9-extra"},result?.history?.map(v=>h("div",{key:v.id},new Date(v.at).toLocaleTimeString()+" · "+(label(v.source)||"原账号")+" → "+(label(v.target)||"待核验")+" · "+({cut:"交接中",requested:"待对账",sent:"已提交",stopped:"已停止",rejected:"已拒绝"}[v.phase]||"待核对")+" · 子任务 "+v.workers)),a.timeline.length?a.timeline.slice(0,all?undefined:5).map((v,i)=>h("div",{key:i},v.time+" · "+v.label+(v.count>1?" ×"+v.count:"")+(v.meta?" · "+v.meta:""))):"暂无运行记录",a.timeline.length>5&&btn(all?"显示最近五条":"查看更多",()=>more(!all)))):dataView
+ 
+ function cell(r,w,el){
+  const period=w.kind==="session"?"5小时":"周额度"
+  const label=r.name+" · "+period+" · "+(Number.isFinite(w.value)?w.value+"%":w.caption||"待刷新")
+  const match=tab==="detail"&&detail?.key===r.key&&detail?.kind===w.kind
+  return h("button",{type:"button",className:"r9-cell","data-low":Number.isFinite(w.value)&&w.value<=15?"yes":"no","aria-label":label+" · 额度详情","aria-expanded":match===true,title:label+" · "+r.desc,onClick:()=>{setTab(match?"":"detail");inspect(match?null:{key:r.key,kind:w.kind,label:r.name+" · "+period})}},el)
+ }
+ return {name,mode,footer,reason,current:running||props.active,isCurrent:r=>running?r.key===running.key:r.active,summary:issue||(!changed&&a?.note),cell}
+}
+
+function WorkspaceQuotaCard({env,presentation,activeId,height,refresh,r8Thread}){
+ const h=Q.createElement,[open,setOpen]=Q.useState(()=>{try{return localStorage.getItem("t3.r9.open")!=="0"}catch{return true}}),[tick,update]=Q.useState(Date.now);
+ const synced=useQuotaSync(env,presentation?.serverConfig?.providers,presentation?.connection?.phase==="connected",activeId,open,r12Flags.refresh?refresh:null,update);
+ Q.useEffect(()=>{
+  const tick=()=>{if(!document.hidden)update(Date.now())};
+  const id=setInterval(tick,15000);
+  document.addEventListener("visibilitychange",tick);
+  return()=>{clearInterval(id);document.removeEventListener("visibilitychange",tick)};
+ },[]);
+ const wait=t=>h("section",{"data-workspace-quota":"pending",className:"dropdown-glass rounded-2xl",style:{marginTop:"auto",padding:"10px 14px",fontSize:12,pointerEvents:"auto",flexShrink:0}},h("strong",null,"额度"),h("span",{style:{marginLeft:10,color:"var(--muted-foreground)"}},t));
+ if(!presentation?.serverConfig?.providers)return wait("等待工作区连接");
+ if(synced.display)presentation={...presentation,serverConfig:{...presentation.serverConfig,providers:synced.display(presentation.serverConfig.providers)}};
+ const now=Math.max(tick,Date.now()),envs=new Map([[env,presentation]]),rows=localQuotaRows(envs,now);
+ const agy=workspaceGeminiRows(env,presentation.serverConfig.providers,now);
+ if(!rows.length&&!agy.length)return wait("没有可用的额度入口");
+ const on=presentation.connection?.phase==="connected",total=r9Summary(presentation.serverConfig.providers,rows,on)
+ const sP=total.session,wP=total.weekly,src=rows.concat(agy);
+ const key=JSON.stringify([env,activeId]),current=src.find(r=>r.key===key);
+ const rowAge=r=>synced.errors?.get(JSON.parse(r.key)[1])||(!r.session&&!r.weekly?r.state:r.stale?"待刷新":quotaAge(r.at,now));
+ const latest=current?.at;
+ const hint=!on?"连接已断开":synced.message||(current?current.name+" · "+rowAge(current):"已同步 "+src.filter(r=>!r.stale&&(r.session||r.weekly)).length+"/"+src.length+" 个账号");
+ const hintTitle=(rows.length?"Codex 5h "+sP.pct+" / 周 "+wP.pct+" · ":"")+hint+(latest?" · 检查 "+localQuotaClock(latest):"");
+ const nextReset=" · 同一工作区内相同身份去重，按有效窗口平均 · 5h "+sP.n+" 个，周 "+wP.n+" 个";
+ const bw=(r,k)=>{
+  const w=r[k],wo=k==="session"&&!!r.weeklyOnly,exp=!!w?.expired,blk=k==="session"&&!!r.blocked&&!wo;
+  const cap=r.gemini?workspaceGeminiCaption(r,k,on,now):!on?"已断开":wo?"仅周额度":!w?(r.state==="数据不全"?"未提供":r.state||"未提供"):exp||r.stale?"待刷新":blk?"周已用尽":Number.isFinite(w.reset)?localQuotaReset(w,now):"重置未知";
+  const value=on&&w&&!exp&&!r.stale&&!wo&&!blk?w.left:null,raw=w&&Number.isFinite(w.left)?w.left:null,multiple=!!w?.multiple&&value!==null;
+  const lbl=k==="session"?"5小时":"周额度",rst=Number.isFinite(w?.reset)?(exp?"待刷新":localQuotaReset(w,now)):"重置未知";
+  const resetShort=on&&w&&!exp&&!r.stale?compactQuotaReset(w,now):"";
+  const sum=!on?lbl+" — · 已断开":wo?lbl+" 仅周额度（无小时限额）":blk?lbl+" 周已用尽"+(raw!==null?"（原始剩余 "+raw+"%）":""):value===null?lbl+" — · "+cap+(raw!==null&&(r.stale||exp)?"（上次 "+raw+"%）":""):lbl+" 剩余 "+value+"% · "+(multiple?"最低剩余 · ":"")+"重置 "+rst;
+  return {kind:k,value,caption:cap,summary:sum,resetShort,weeklyOnly:wo,blocked:blk,multiple,muted:!on||r.stale||exp||blk||(!wo&&value===null),tone:r.weeklyOnly&&k==="weekly"?"weekly":r.gemini?"gemini":"gpt"};
+ };
+ const sr=(w,lb)=>!on?lb+" 已断开":w.weeklyOnly?lb+" 仅周额度":w.blocked?lb+" 周已用尽":!Number.isFinite(w.value)?lb+" "+w.caption:w.kind==="session"&&w.value===0?lb+" 已用尽":w.caption==="重置未知"||w.caption==="最低剩余"?lb+" "+w.caption:lb+"重置 "+w.caption;
+ const viewRows=rows.concat(agy).map(r=>{
+  const active=r.key===key,session=bw(r,"session"),weekly=bw(r,"weekly");
+  session.exhaustReset=session.blocked?weekly.resetShort:session.value===0?session.resetShort:"";
+  const desc=r.name+(r.gemini?" Gemini":"")+(active?" · 当前入口":"")+" · "+session.summary+" · "+weekly.summary+" · 上次检查 "+localQuotaClock(r.at)+" · "+rowAge(r);
+  const hoverHint=r.name+" · "+rowAge(r)+" · "+sr(session,"5h")+" · "+sr(weekly,"周");
+  session.desc=weekly.desc=desc;
+  return {key:r.key,name:r.name,active,muted:session.muted&&weekly.muted,weeklyOnly:!!r.weeklyOnly,gemini:!!r.gemini,family:r.gemini?"gemini":r.weeklyOnly?"weekly":"gpt",desc,hoverHint,session,weekly};
+ });
+ const cur=viewRows.find(r=>r.active);
+ return h(QuotaView,{env,r8Thread,open,setOpen:v=>{setOpen(v);try{localStorage.setItem("t3.r9.open",v?"1":"0")}catch{}},summary:{session:sP.pct,weekly:wP.pct},hint,hintTitle:hintTitle+nextReset,synced,online:on,warning:on&&!!current&&(current.stale||now-current.at>180000||synced.errors?.has(activeId)),rows:viewRows,height,active:cur?{name:cur.name,gemini:cur.gemini,weeklyOnly:cur.weeklyOnly,session:cur.session,weekly:cur.weekly}:null,hasGemini:agy.length>0,hasCodex:rows.length>0});
+}
+function QuotaDualLine({active,isOpen}){
+ if(!active)return null;
+ const h=Q.createElement;
+ const M=(c,p)=>`color-mix(in srgb,${c} ${p}%,transparent)`;
+ const css=`.t3qd-row{--f:var(--foreground,#e5e7eb);--m:var(--muted-foreground,#9ca3af);--g:#fff;--p:#a855f7;--w:color-mix(in srgb,#5b6ef5 76%,var(--f));--wi:color-mix(in srgb,#5b6ef5 66%,var(--f));display:grid;grid-template-columns:minmax(0,.52fr) repeat(2,minmax(0,1fr));align-items:center;gap:0 10px;width:100%;min-width:0;box-sizing:border-box;padding:6px 1px 1px;color:var(--f);font-size:10.5px;line-height:1.15;white-space:nowrap;overflow:hidden}:root:not(.dark) .t3qd-row{--g:#18181b;--p:#9333ea}.t3qd-name{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600;line-height:13px}.t3qd-prefix{color:var(--m);font-weight:400;margin-right:3px}.t3qd-win{display:flex;flex-direction:column;gap:4px;min-width:0}.t3qd-head{display:flex;justify-content:space-between;align-items:baseline;gap:3px;min-width:0}.t3qd-label,.t3qd-val{font-size:10px}.t3qd-label{color:var(--m);font-weight:500}.t3qd-rst{font-size:8.5px;font-weight:450;color:var(--m);opacity:.85;margin-left:3px;font-variant-numeric:tabular-nums}.t3qd-val{font-weight:600;font-variant-numeric:tabular-nums}.t3qd-wo,.t3qd-ex{display:inline-flex;align-items:center;justify-content:center;text-align:center;gap:2.5px;margin:auto;height:15px;padding:1px 5px 0;border-radius:4px;font-size:9px;font-weight:600;line-height:1}.t3qd-ex-d{opacity:.65}.t3qd-ex-t{font-weight:500;opacity:.9;font-variant-numeric:tabular-nums}.t3qd-wo{color:var(--wi);background:${M("var(--w)",13)};box-shadow:inset 0 0 0 1px ${M("var(--w)",34)}}.t3qd-ex{color:color-mix(in srgb,#c084fc 84%,var(--f));background:${M("var(--p)",14)};box-shadow:inset 0 0 0 1px ${M("var(--p)",36)}}:root:not(.dark) .t3qd-ex{color:#7e22ce;background:${M("var(--p)",10)};box-shadow:inset 0 0 0 1px ${M("var(--p)",30)}}.t3qd-head:has(.t3qd-wo,.t3qd-ex) .t3qd-label,.t3qd-s{display:none}.t3qd-na{font-weight:500;color:var(--m)}.t3qd-wi{color:var(--wi)}.t3qd-track{height:4px;border-radius:999px;overflow:hidden;background:${M("var(--f)",14)}}.t3qd-off{background:${M("var(--f)",8)};box-shadow:inset 0 0 0 1px ${M("var(--m)",24)}}.t3qd-zero{background:${M("var(--p)",9)};box-shadow:inset 0 0 0 1px ${M("var(--p)",32)}}.t3qd-tone-weekly.t3qd-track{height:5px;background:${M("var(--w)",10)};border:1px dashed ${M("var(--w)",44)}}.t3qd-tone-gemini.t3qd-track{background:${M("var(--p)",16)}}.t3qd-fill{height:100%;border-radius:inherit;transition:width .22s ease}.t3qd-tone-gpt .t3qd-fill{background:var(--g)}.t3qd-tone-gemini .t3qd-fill{background:var(--p)}.t3qd-tone-weekly .t3qd-fill{background:repeating-linear-gradient(-45deg,var(--w) 0 3px,${M("var(--w)",38)} 3px 5.5px)}.t3qd-muted .t3qd-track{opacity:.45}.t3qd-muted .t3qd-val{opacity:.68}.t3cq-current-clip{container-type:inline-size}@container (max-width:263px){.t3qd-prefix,.t3qd-l,.t3qd-rst{display:none}.t3qd-s{display:inline}.t3qd-row{gap:0 7px;grid-template-columns:minmax(34px,.42fr) repeat(2,minmax(0,1fr))}.t3qd-val,.t3qd-label{font-size:9.5px}.t3qd-ex{font-size:8.5px;padding:1px 3.5px 0}}@media (prefers-reduced-motion:reduce){.t3qd-fill{transition:none}}`;
+ const nm=String(active.name??"—").trim()||"—";
+ const rw=(k,ll,sl,d={})=>{
+  const wo=k==="session"&&!!d.weeklyOnly,ex=k==="session"&&!wo&&d.caption!=="已断开"&&(!!d.blocked||(Number.isFinite(d.value)&&d.value===0));
+  const num=!wo&&!ex&&Number.isFinite(d.value)?Math.min(100,Math.max(0,d.value)):null;
+  const tx=wo?(d.caption==="已断开"?"已断开":"仅周额度"):ex?[d.blocked?h("span",{key:"a"},h("span",{className:"t3qd-l"},"周已用尽"),h("span",{className:"t3qd-s"},"周尽")):"已用尽",d.exhaustReset?h("span",{key:"d",className:"t3qd-ex-d"},"·"):null,d.exhaustReset?h("span",{key:"t",className:"t3qd-ex-t"},d.exhaustReset):null]:num===null?(d.caption&&d.caption!=="重置未知"?d.caption:"—"):Math.round(num)+"%";
+  const tone=d.tone||(active.weeklyOnly&&k==="weekly"?"weekly":active.gemini?"gemini":"gpt"),ti=d.desc||d.caption||ll+" "+tx;
+  return h("div",{className:"t3qd-win"+(d.muted&&!ex?" t3qd-muted":""),role:"group","aria-label":ti,"data-window":k,"data-tone":ex?"exhaust":tone,title:ti},
+   h("div",{className:"t3qd-head"},h("span",{className:"t3qd-label"},h("span",{className:"t3qd-l"},ll),h("span",{className:"t3qd-s"},sl),k==="session"&&!wo&&!ex&&d.resetShort?h("span",{className:"t3qd-rst"},d.resetShort):null),h("span",{className:"t3qd-val"+(wo?" t3qd-wo":ex?" t3qd-ex":num===null?" t3qd-na":tone==="weekly"?" t3qd-wi":"")},tx)),
+   wo||ex?null:h("div",{className:"t3qd-track"+(num===null?" t3qd-off":" t3qd-tone-"+tone+(num===0&&tone!=="weekly"?(k==="weekly"?" t3qd-zero":" t3qd-off"):"")),"aria-hidden":true},num===null?null:h("div",{className:"t3qd-fill",style:{width:num+"%"}})));
+ };
+ return h("div",{className:"t3cq-current","data-current-quota":"yes","aria-hidden":!!isOpen},
+  h("div",{className:"t3cq-current-clip"},h("style",null,css),
+   h("div",{className:"t3qd-row"},h("span",{className:"t3qd-name",title:"当前 "+nm+(active.gemini?" Gemini":"")},h("span",{className:"t3qd-prefix"},"当前"),nm),rw("session","5小时","5h",active.session),rw("weekly","周额度","周",active.weekly))));
+}
+function QuotaView(props){
+ const h=Q.createElement,{open,setOpen,summary,hint,hintTitle,rows,height,hasCodex,hasGemini}=props||{};
+ const isOpen=!!open,list=Array.isArray(rows)?rows:[],pH=Number.isFinite(height)?height:null;
+ const [hoverKey,setHoverKey]=Q.useState(null);
+ Q.useEffect(()=>{if(!isOpen)setHoverKey(null)},[isOpen]);
+ const maxH=pH===null?(hasGemini?360:320):Math.max(234,Math.min(452,pH*.45));
+ const rowH=Math.max(19,Math.min(26,Math.floor((maxH-124)/Math.max(1,list.length))-2));
+ const sP=summary?.session||"—",wP=summary?.weekly||"—",hTx=String(hint||"等待更新").trim();
+ const hoveredRow=isOpen&&hoverKey!=null?list.find(x=>x.key===hoverKey):null;
+ const sync=props.synced||{},disabled=!props.online||!sync.count||!!sync.manualBusy;
+ const hintIsPrev=!!hoveredRow?.hoverHint&&!sync.message,hintShow=hintIsPrev?hoveredRow.hoverHint:hTx;
+ const dotColor=hoveredRow?(hoveredRow.gemini?"var(--p)":hoveredRow.weeklyOnly?"var(--t3cq-weekly)":"var(--g)"):null;
+ const title=hasCodex&&hasGemini?"额度":hasGemini?"Gemini":"Codex",full=hasCodex&&hasGemini?"Codex 和 Gemini 额度":title+" 额度";
+ const useIso=Q.useLayoutEffect||Q.useEffect,uRef=Q.useRef(null);
+ const idB="t3cq-"+String(Q.useId?Q.useId():(uRef.current||(uRef.current="fb"+Math.random().toString(36).slice(2,8)))).replace(/[^\w-]/g,"");
+ const tId=idB+"-t",pId=idB+"-p",R=[0,1,2,3,4,5,6,7].map(()=>Q.useRef(null));
+ const r9=useR9Panel(props,isOpen,setOpen,R[0]);const st=Q.useRef({m:0,po:isOpen,a:0,aid:0,t:0,mh:maxH});st.current.mh=maxH;
+ useIso(()=>{
+  const [root,head,panel,inner,div,cols,lst]=R.map(x=>x.current);if(!root||!panel||!inner)return;
+  const s=st.current,set=ex=>{
+   panel.style.transition=inner.style.transition="";if(lst)lst.style.overflowY="";
+   panel.style.height=ex?"":"0px";panel.style.visibility=ex?"visible":"hidden";panel.style.pointerEvents=ex?"auto":"none";
+   inner.style.opacity=ex?"1":"0";inner.style.transform=ex?"translateY(0)":"translateY(-4px)";
+  };
+  if(!s.m){s.m=1;s.po=isOpen;return set(isOpen)}if(s.po===isOpen)return;s.po=isOpen;clearTimeout(s.t);
+  const my=++s.aid;if(window.matchMedia?.("(prefers-reduced-motion:reduce)").matches){s.a=0;return set(isOpen)}
+  const gcs=typeof getComputedStyle==="function"?getComputedStyle:null,cs=gcs?.(root);
+  const bv=cs?(parseFloat(cs.borderTopWidth)||0)+(parseFloat(cs.borderBottomWidth)||0):2;
+  const nat=(div?.getBoundingClientRect().height||1)+(cols?.getBoundingClientRect().height||0)+(lst?.scrollHeight||0)+(inner.querySelector(".r9-foot")?.offsetHeight||0);
+  const ins=root.querySelector(".t3cq-current")?.getBoundingClientRect().height||0;
+  const tgt=isOpen?Math.min(nat,Math.max(0,s.mh-(head?.getBoundingClientRect().height||0)-bv)):0,cur=panel.getBoundingClientRect().height;
+  if(Math.abs(tgt-cur)<.5){s.a=0;return set(isOpen)}
+  const ics=s.a&&gcs?gcs(inner):null,sOp=ics?ics.opacity:isOpen?"0":"1",sTf=ics&&ics.transform!=="none"?ics.transform:isOpen?"translateY(-4px)":"translateY(0)";
+  panel.style.transition=inner.style.transition="none";if(lst)lst.style.overflowY="hidden";
+  panel.style.visibility="visible";panel.style.pointerEvents=isOpen?"auto":"none";panel.style.height=cur+"px";inner.style.opacity=sOp;inner.style.transform=sTf;void panel.offsetHeight;
+  const d=220,e=isOpen?"cubic-bezier(.22,1,.36,1)":"cubic-bezier(.32,.08,.24,1)";
+  s.a=1;panel.style.transition=`height ${d}ms ${e}`;inner.style.transition=`opacity ${Math.round(d*(isOpen?.9:.7))}ms ease,transform ${d}ms ${e}`;
+  panel.style.height=tgt+"px";inner.style.opacity=isOpen?"1":"0";inner.style.transform=isOpen?"translateY(0)":"translateY(-4px)";
+  const end=()=>{if(s.aid!==my)return;s.a=0;clearTimeout(s.t);panel.removeEventListener("transitionend",onE);set(isOpen)};
+  const onE=ev=>{if(ev.target===panel&&ev.propertyName==="height")end()};
+  panel.addEventListener("transitionend",onE);s.t=setTimeout(end,d+80);
+  return()=>{clearTimeout(s.t);panel.removeEventListener("transitionend",onE)};
+ },[isOpen]);
+ const M=(c,p)=>`color-mix(in srgb,${c} ${p}%,transparent)`,W="var(--t3cq-weekly)",WI="var(--t3cq-weekly-ink)",F="var(--f)",MB="var(--m)",PV="var(--p)";
+ const css=`:where(.t3cq-root){border-radius:16px;background:${M("var(--background,#12141a)",78)};-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);border:1px solid ${M("var(--border,gray)",85)};box-shadow:0 10px 30px #0003,inset 0 1px 0 ${M("#fff",9)}}.t3cq-root{--f:var(--foreground,#e5e7eb);--m:var(--muted-foreground,#9ca3af);--b:var(--border,gray);--g:#fff;--p:#a855f7;--t3cq-weekly:color-mix(in srgb,#5b6ef5 76%,${F});--t3cq-weekly-ink:color-mix(in srgb,#5b6ef5 66%,${F});--f1:${M(F,6)};--f2:${M(F,11)};display:flex;flex-direction:column;width:100%;min-width:0;margin-left:auto;overflow:hidden;container-type:inline-size;color:${F};font-size:12px;line-height:1.25}:root:not(.dark) .t3cq-root{--g:#18181b;--p:#9333ea}.t3cq-root *{box-sizing:border-box}.t3cq-head{padding:6px 10px 4px}.t3cq-bar-row{display:flex;align-items:center;justify-content:space-between;gap:6px;height:22px}.t3cq-title,.t3cq-hint,.t3cq-col-name,.t3cq-col-win,.t3cq-name,.t3cq-cap{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.t3cq-title{font-size:11.5px;font-weight:600}.t3cq-toggle{appearance:none;border:0;font:inherit;color:inherit;cursor:pointer;white-space:nowrap;user-select:none;display:inline-flex;align-items:center;gap:4px;flex:none;height:22px;padding:0 6px 0 7px;border-radius:8px;background:var(--f1);box-shadow:inset 0 0 0 1px ${M("var(--b)",68)};transition:background .16s}.t3cq-toggle:hover{background:var(--f2)}.t3cq-sum{display:inline-flex;align-items:baseline;gap:2.5px}.t3cq-sum-k,.t3cq-sum-sep{font-size:9.5px;color:${MB}}.t3cq-pct{font-size:10.5px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}.t3cq-chevron{width:11px;height:11px;color:${MB};transition:transform .23s cubic-bezier(.22,1,.36,1)}.t3cq-toggle[aria-expanded=true] .t3cq-chevron{transform:rotate(180deg);color:${F}}.t3cq-toggle:focus-visible,.t3cq-list:focus-visible{outline:1.5px solid ${M(F,52)};outline-offset:1px}.t3cq-hint{display:flex;align-items:center;gap:5px;height:12px;margin-top:2px;padding:0 1px;font-size:10px;line-height:12px;color:${MB};font-variant-numeric:tabular-nums;transition:color .14s}.t3cq-hint::before{content:"";flex:0 0 4px;height:4px;border-radius:999px;background:${M(MB,72)};transition:background .14s}.t3cq-hint[data-preview=yes]{color:${M(F,84)}}.t3cq-hint[data-preview=yes]::before{background:var(--hd,${F})}.t3cq-panel,.t3cq-panel-inner{display:flex;flex-direction:column;min-height:0;overflow:hidden}.t3cq-panel-inner{will-change:opacity,transform}.t3cq-divider{flex:0 0 1px;margin:0 9px;background:${M("var(--b)",70)}}.t3cq-cols,.t3cq-row{display:grid;grid-template-columns:minmax(42px,.36fr) minmax(0,1.34fr) minmax(0,.94fr);align-items:center;gap:0 7px;min-width:0}.t3cq-cols{height:16px;padding:3px 11px 1px;font-size:9.5px;letter-spacing:.02em;color:${M(MB,88)}}.t3cq-col-name{padding-left:9px}.t3cq-col-win{text-align:center}.t3cq-col-win:last-child{padding-left:8px}.t3cq-col-short{display:none}.t3cq-list{display:flex;flex-direction:column;flex:1;min-height:0;gap:2px;padding:2px 5px 5px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.t3cq-row{flex:none;height:var(--quota-row);padding:0 6px;border-radius:7px;transition:background .14s}.t3cq-row:not(.t3cq-gemini)+.t3cq-gemini{position:relative;margin-top:6px}.t3cq-row:not(.t3cq-gemini)+.t3cq-gemini::before{content:"";position:absolute;inset:-3.5px 6px auto;height:1px;background:${M("var(--b)",85)}}.t3cq-row:hover{background:var(--f1)}.t3cq-row[data-active=yes]{background:${M(F,8.5)}}.t3cq-gemini[data-active=yes]{background:${M(PV,11)};box-shadow:inset 2px 0 0 ${PV}}.t3cq-row-weekly-only{background:${M(W,4.5)}}.t3cq-row-weekly-only[data-active=yes]{box-shadow:inset 2px 0 0 ${W},inset 0 0 0 1px ${M(W,24)}}.t3cq-row-muted{opacity:.85}.t3cq-name{position:relative;padding-left:9px;font-size:11px;font-weight:500;line-height:14px;color:${M(F,90)}}.t3cq-name::before{content:"";position:absolute;left:1px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:999px}.t3cq-row[data-active=yes] .t3cq-name{font-weight:600;color:${F}}.t3cq-row[data-active=yes] .t3cq-name::before{background:var(--g)}.t3cq-gemini[data-active=yes] .t3cq-name::before{background:${PV};box-shadow:0 0 0 2px ${M(PV,26)}}.t3cq-row-weekly-only[data-active=yes] .t3cq-name::before{background:${W};box-shadow:0 0 0 2px ${M(W,24)}}.t3cq-cell{display:grid;grid-template-columns:minmax(0,1fr) 29px;align-items:center;gap:0 4px;min-width:0;overflow:hidden}.t3cq-cell[data-window=weekly]{position:relative;padding-left:8px}.t3cq-cell[data-window=weekly]::before{content:"";position:absolute;left:0;top:50%;height:10px;width:1px;margin-top:-5px;background:${M("var(--b)",75)};pointer-events:none}.t3cq-cell[data-window=session]:not(.t3cq-cw):not(.t3cq-cs){grid-template-columns:minmax(0,1fr) 28px 36px}.t3cq-rst{text-align:right;font-size:9px;font-weight:450;line-height:13px;font-variant-numeric:tabular-nums;color:${M(MB,82)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t3cq-ex-s{display:none}.t3cq-ex-d{opacity:.65}.t3cq-ex-t{font-weight:500;opacity:.9;font-variant-numeric:tabular-nums}.t3cq-cs,.t3cq-cw{display:flex;align-items:center;justify-content:center}.t3cq-track{position:relative;height:5px;overflow:hidden;border-radius:999px;background:var(--f2)}.t3cq-tone-gemini.t3cq-track{background:${M(PV,16)}}.t3cq-tone-empty.t3cq-track{background:${M(F,7)};box-shadow:inset 0 0 0 1px ${M(MB,24)}}.t3cq-tone-empty.t3cq-track-zero{background:${M(PV,9)};box-shadow:inset 0 0 0 1px ${M(PV,32)}}.t3cq-track-crit{box-shadow:inset 0 0 0 1px ${M("#d94f4f",44)}}.t3cq-tone-weekly.t3cq-track{height:6px;background:${M(W,10)};border:1px dashed ${M(W,44)}}.t3cq-track[data-multi=yes]::after{content:"";position:absolute;inset:0 0 0 auto;width:3px;background:${M("#fff",60)}}.t3cq-fill{display:block;height:100%;border-radius:inherit;transition:width .24s cubic-bezier(.22,1,.36,1)}.t3cq-tone-gpt .t3cq-fill{background:var(--g)}.t3cq-tone-gemini .t3cq-fill{background:${PV}}.t3cq-tone-empty .t3cq-fill{background:none}.t3cq-tone-weekly .t3cq-fill{background:repeating-linear-gradient(-45deg,${W} 0 3px,${M(W,38)} 3px 5.5px)}.t3cq-cell[data-muted=yes] .t3cq-track{opacity:.45}.t3cq-cell[data-muted=yes] .t3cq-val{opacity:.68}.t3cq-val{text-align:right;font-size:9.5px;font-weight:500;line-height:13px;font-variant-numeric:tabular-nums}.t3cq-row[data-active=yes] .t3cq-val{font-weight:600}.t3cq-row-weekly-only .t3cq-vw{color:${WI}}.t3cq-cap{max-width:100%;font-size:9.5px;line-height:13px;color:${MB}}.t3cq-st{display:inline-flex;align-items:center;justify-content:center;flex:none;text-align:center;line-height:1}.t3cq-cap-weekly,.t3cq-cap-exhaust{display:inline-flex;align-items:center;justify-content:center;text-align:center;gap:3px;height:16px;padding:1px 6.5px 0;border-radius:6px;font-size:9.5px;font-weight:600;line-height:1}.t3cq-cap-weekly{color:${WI};background:${M(W,13)};box-shadow:inset 0 0 0 1px ${M(W,34)}}.t3cq-cap-exhaust{color:color-mix(in srgb,#c084fc 84%,${F});background:${M(PV,14)};box-shadow:inset 0 0 0 1px ${M(PV,36)}}:root:not(.dark) .t3cq-cap-exhaust{color:#7e22ce;background:${M(PV,10)};box-shadow:inset 0 0 0 1px ${M(PV,30)}}.t3cq-empty{padding:10px 8px;text-align:center;font-size:11px;color:${MB}}.t3cq-current{display:grid;grid-template-rows:0fr;opacity:0;pointer-events:none;transition:grid-template-rows .2s cubic-bezier(.22,1,.36,1),opacity .1s}.t3cq-root[data-open=no] .t3cq-current{grid-template-rows:1fr;opacity:1;pointer-events:auto;transition:grid-template-rows .21s cubic-bezier(.32,.08,.24,1),opacity .13s .07s}.t3cq-current-clip{min-height:0;overflow:hidden}@container (max-width:283px){.t3cq-cols,.t3cq-row{grid-template-columns:minmax(38px,.34fr) minmax(0,1.34fr) minmax(0,.94fr);gap:0 6px}.t3cq-cell[data-window=weekly],.t3cq-col-win:last-child{padding-left:7px}.t3cq-cell[data-window=session]:not(.t3cq-cw):not(.t3cq-cs){grid-template-columns:minmax(0,1fr) 28px 35px}.t3cq-cols{padding-inline:10px}.t3cq-row{padding-inline:5px}}@container (max-width:255px){.t3cq-col-long,.t3cq-ex-l{display:none}.t3cq-col-short,.t3cq-ex-s{display:inline}.t3cq-cols,.t3cq-row{grid-template-columns:38px minmax(0,1.32fr) minmax(0,.96fr);gap:0 5px}.t3cq-cell[data-window=weekly],.t3cq-col-win:last-child{padding-left:6px}.t3cq-list,.t3cq-row{padding-inline:4px}.t3cq-cols{padding-inline:8px}.t3cq-cell{grid-template-columns:minmax(0,1fr) 27px;gap:0 3px}.t3cq-cell[data-window=session]:not(.t3cq-cw):not(.t3cq-cs){grid-template-columns:minmax(0,1fr) 27px 32px}.t3cq-val{font-size:9px}.t3cq-rst{font-size:8.5px}}@container (max-width:232px){.t3cq-cols,.t3cq-row{grid-template-columns:35px minmax(0,1.36fr) minmax(0,.94fr);gap:0 3px}.t3cq-cell[data-window=weekly],.t3cq-col-win:last-child{padding-left:5px}.t3cq-list,.t3cq-row{padding-inline:3px}.t3cq-cols{padding-inline:6px}.t3cq-cell{grid-template-columns:minmax(0,1fr) 26px;gap:0 2px}.t3cq-cell[data-window=session]:not(.t3cq-cw):not(.t3cq-cs){grid-template-columns:minmax(0,1fr) 26px 30px}.t3cq-rst{font-size:8px}.t3cq-cap-weekly,.t3cq-cap-exhaust{padding:1px 4px 0;font-size:8.5px}.t3cq-name{font-size:10.5px}}.t3cq-refresh{display:grid;place-items:center;flex:0 0 22px;margin-left:auto;width:22px;height:22px;padding:0;background:transparent;color:var(--m);border:0;border-radius:7px;cursor:pointer}.t3cq-refresh:hover,.t3cq-refresh:focus-visible{color:var(--f);background:var(--f2)}.t3cq-refresh:focus-visible{outline:1px solid currentColor}.t3cq-refresh[aria-disabled=true]{cursor:default;opacity:.7}.t3cq-refresh[aria-busy=true] svg{animation:t3cqspin 1s linear infinite;color:var(--p)}@keyframes t3cqspin{to{transform:rotate(360deg)}}.t3cq-hint[data-warning=yes]::before{background:#e49b33}.t3cq-hint[data-warning=yes]{color:color-mix(in srgb,#d6932b 64%,var(--f))}@container (max-width:248px){.t3cq-bar-row{gap:2px}.t3cq-toggle{padding:0 3px;gap:2px}.t3cq-sum{gap:1px}.t3cq-sum-sep{display:none}}@media (prefers-reduced-motion:reduce){.t3cq-root,.t3cq-root *{transition:none!important;animation:none!important}}`;
+ const cell=(r,w)=>{
+  const k=w.kind,aria=r.name+(r.gemini?" Gemini":"")+" "+(k==="session"?"5小时":"周额度")+" · "+w.desc;
+  if(k==="session"&&w.weeklyOnly&&w.caption!=="已断开")return h("div",{className:"t3cq-cell t3cq-cw","data-window":k,"data-tone":"weekly","data-caption":"仅周额度","data-muted":w.muted?"yes":"no",title:w.desc,"aria-label":aria},h("span",{className:"t3cq-cap t3cq-cap-weekly"},"仅周额度"));
+  if(k==="session"&&w.caption!=="已断开"&&(w.blocked||(Number.isFinite(w.value)&&w.value===0))){const el=w.blocked?"周已用尽":"已用尽",rt=w.exhaustReset||"";return h("div",{className:"t3cq-cell t3cq-cw","data-window":k,"data-tone":"exhaust","data-caption":el,"data-reset":rt,"data-muted":"no",title:w.desc,"aria-label":aria},h("span",{className:"t3cq-cap t3cq-cap-exhaust"},w.blocked?h("span",null,h("span",{className:"t3cq-ex-l"},"周已用尽"),h("span",{className:"t3cq-ex-s"},"周尽")):"已用尽",rt?h("span",{className:"t3cq-ex-d"},"·"):null,rt?h("span",{className:"t3cq-ex-t"},rt):null))}
+  if(!Number.isFinite(w.value)){const st=w.caption&&w.caption!=="重置未知"?w.caption:"—";return h("div",{className:"t3cq-cell t3cq-cs","data-window":k,"data-tone":"empty","data-caption":st,"data-muted":"yes",title:w.desc,"aria-label":aria},h("span",{className:"t3cq-cap t3cq-st"},st))}
+  const c=Math.max(0,Math.min(100,w.value)),z=c===0&&w.tone!=="weekly",t=w.tone==="weekly"?"weekly":c===0?"empty":w.tone==="gemini"?"gemini":"gpt";
+  return h("div",{className:"t3cq-cell","data-window":k,"data-tone":t,"data-zero":c===0?"yes":"no","data-caption":w.caption,"data-multi":w.multiple?"yes":"no","data-muted":w.muted?"yes":"no",title:w.desc,"aria-label":aria},
+   h("span",{className:"t3cq-track t3cq-tone-"+t+(c>0&&c<=5?" t3cq-track-crit":"")+(z&&k==="weekly"?" t3cq-track-zero":""),"data-multi":w.multiple?"yes":"no","aria-hidden":true},h("span",{className:"t3cq-fill",style:{width:c+"%"}})),
+   h("span",{className:"t3cq-val"+(w.tone==="weekly"?" t3cq-vw":"")},Math.round(c)+"%"),
+   k==="session"?h("span",{className:"t3cq-rst"},w.resetShort||"—"):null);
+ };
+ return h("section",{ref:R[0],"data-workspace-quota":"v2","data-ui-rev":"3.1.4","data-open":isOpen?"yes":"no","data-gemini":hasGemini?"yes":"no",className:"dropdown-glass rounded-2xl t3cq-root","aria-label":full,style:{pointerEvents:"auto",marginTop:"auto",flex:"0 0 auto",maxHeight:maxH+"px","--quota-row":rowH+"px"},onKeyDown:e=>{if(e.key==="Escape"&&isOpen){e.preventDefault();e.stopPropagation();setOpen?.(false);R[7].current?.focus()}}},
+  h("div",{ref:R[1],className:"t3cq-head"},
+   h("div",{className:"t3cq-bar-row"},h("span",{id:tId,className:"t3cq-title",title:props.hintTitle},hasCodex?"平均剩余":title),r9.mode,
+    h("button",{type:"button",className:"t3cq-refresh","aria-label":"刷新额度","aria-disabled":disabled,"aria-busy":!!sync.busy,title:!props.online?"已断开":sync.message||"刷新所有可用账号",onClick:e=>{e.stopPropagation();if(!disabled)sync.manual()}},
+     h("svg",{width:14,height:14,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.8,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true},
+      h("path",{d:"M20 11a8 8 0 1 0-2 6M20 5v6h-6"}))),
+    h("button",{ref:R[7],title:props.hintTitle,type:"button",className:"t3cq-toggle","aria-expanded":isOpen,"aria-controls":pId,"aria-label":(isOpen?"收起":"展开")+" "+full+(hasCodex?"，Codex 5小时 "+sP+"，周额度 "+wP:""),onClick:()=>setOpen?.(!isOpen)},
+     hasCodex?[h("span",{key:"s",className:"t3cq-sum"},h("span",{className:"t3cq-sum-k"},"5h"),h("strong",{className:"t3cq-pct","data-summary":"session"},sP)),h("span",{key:"d",className:"t3cq-sum-sep","aria-hidden":true},"·"),h("span",{key:"w",className:"t3cq-sum"},h("span",{className:"t3cq-sum-k"},"周"),h("strong",{className:"t3cq-pct","data-summary":"weekly"},wP))]:h("span",{className:"t3cq-sum-k"},isOpen?"收起":"展开"),
+     h("svg",{className:"t3cq-chevron",viewBox:"0 0 12 12",width:11,height:11,fill:"none","aria-hidden":true},h("path",{d:"M2.5 7.5L6 4L9.5 7.5",stroke:"currentColor",strokeWidth:1.5,strokeLinecap:"round",strokeLinejoin:"round"})))),
+   hintShow?h("div",{className:"t3cq-hint",role:"status","aria-live":"polite","data-warning":props.warning&&!hintIsPrev?"yes":"no","data-preview":hintIsPrev?"yes":"no",style:hintIsPrev?{"--hd":dotColor}:undefined,title:hintIsPrev?hoveredRow.desc:(hintTitle||hTx)},hintIsPrev?r9.reason(hoveredRow)||hintShow:sync.message||r9.summary||hintShow):null,
+   r9.current?h(QuotaDualLine,{active:r9.current,isOpen:false}):null),
+  h("div",{ref:R[2],id:pId,inert:isOpen?undefined:(Q.version?.startsWith("18.")?"":true),role:"region","aria-labelledby":tId,"aria-hidden":!isOpen,className:"t3cq-panel","data-open":isOpen?"yes":"no"},
+   h("div",{ref:R[3],className:"t3cq-panel-inner"},
+    h("div",{ref:R[4],className:"t3cq-divider","aria-hidden":true}),
+    h("div",{ref:R[5],className:"t3cq-cols","aria-hidden":true},h("span",{className:"t3cq-col-name"},hasCodex?"Codex":"账号"),h("span",{className:"t3cq-col-win"},h("span",{className:"t3cq-col-long"},"5小时"),h("span",{className:"t3cq-col-short"},"5h")),h("span",{className:"t3cq-col-win"},h("span",{className:"t3cq-col-long"},"周额度"),h("span",{className:"t3cq-col-short"},"周"))),
+    h("div",{ref:R[6],className:"t3cq-list",role:"list","aria-label":"账号 5小时与周额度",tabIndex:isOpen?0:-1},
+     list.length?list.flatMap((r,i)=>[r.gemini&&!list[i-1]?.gemini?h("div",{className:"r91-group",key:"agy-group",role:"presentation"},"Antigravity · 只读"):null,h("div",{key:r.key??i,role:"listitem","aria-label":r.desc,className:"t3cq-row"+(r.gemini?" t3cq-gemini":"")+(r.weeklyOnly?" t3cq-row-weekly-only":"")+(r.muted&&!r.active?" t3cq-row-muted":""),"data-active":r9.isCurrent(r)?"yes":"no","data-muted":r.muted?"yes":"no","data-weekly-only":r.weeklyOnly?"yes":"no","data-family":r.family,title:r.desc,onMouseEnter:()=>setHoverKey(r.key),onMouseLeave:()=>setHoverKey(k=>k===r.key?null:k),onFocus:()=>setHoverKey(r.key),onBlur:()=>setHoverKey(k=>k===r.key?null:k)},r9.name(r),r9.cell(r,r.session,cell(r,r.session)),r9.cell(r,r.weekly,cell(r,r.weekly)))]):h("div",{className:"t3cq-empty",role:"listitem"},"暂无额度数据")),r9.footer)),
+  h("style",null,css+"\n.t3cq-root[data-ui-rev]{--g:#d4d4d8;--p:#a78bfa;--t3cq-weekly:#b4c4d9;background:#080808;color:#dedee1;border-color:#262626;--f:#dedee1;--m:#aaa}\n.t3cq-root .t3cq-current{grid-template-rows:1fr!important;opacity:1!important}\n.t3cq-root .t3cq-cols,.t3cq-root .t3cq-row{grid-template-columns:84px minmax(0,1.28fr) minmax(0,1fr);gap:4px}\n.t3cq-root .t3cq-row[data-active=yes]{background:#79afff13}\n.t3cq-root .t3cq-fill{transition:width .35s}\n.r9-id,.r9-flex{display:flex;align-items:center;gap:4px;min-width:0}\n.r9-id input{accent-color:#79afff;width:15px;height:15px;flex:none;margin:0}\n.r9-btn,.r9-cell{font:inherit;color:inherit;min-width:0;cursor:pointer;text-align:left;background:transparent;border:0;pointer-events:auto;padding:0}\n.r9-btn{font-size:11px;line-height:19px;border-radius:5px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .18s}\n.r9-btn:disabled{cursor:default;color:#85858a}\n.r9-btn:enabled:hover,.r9-cell:hover{background:#ffffff13}\n.r9-selected,.r9-btn.r9-selected:disabled{color:#82b4ff;background:#79afff17}\n.r9-foot{border-top:1px solid #262626;flex:none;padding:5px 8px;font-size:10px;color:#b4b4bc}\n.r9-flex span{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#91baf9}\n.r9-extra{margin-top:4px;max-height:78px;overflow:auto;line-height:18px;animation:r9in .2s ease-out}\n.t3cq-root .t3cq-row.t3cq-gemini:not(.t3cq-gemini + .t3cq-gemini){border-top:1px solid #333}\n.r9-cell:focus-visible,.r9-btn:focus-visible{outline:1px solid #79afff;outline-offset:-1px}\n@keyframes r9in{from{opacity:0;transform:translateY(3px)}}\n@media(prefers-reduced-motion:reduce){.t3cq-root *{animation:none!important;transition:none!important}}\n\n.r9-cell[data-low=yes] .t3cq-val{color:#e8ab65}\n.t3cq-root .t3cq-head{flex:none}\n.t3cq-root .t3cq-list{min-height:25px}\n.t3cq-root .t3cq-panel-inner{overflow:auto}\n.r9-foot .r9-extra{overflow-wrap:anywhere}\n.t3cq-root .t3cq-row.t3cq-gemini .t3cq-name{color:#a78bfa}\n\n.t3cq-root[data-ui-rev] .t3cq-row[data-active=yes]{box-shadow:inset 2px 0 #79afff}\n.t3cq-root .t3cq-row{min-height:26px;transition:background .18s,box-shadow .18s}\n.r9-id{gap:8px}\n.r91-hit{display:grid;place-items:center;width:24px;height:24px;flex:none}\n.r9-id .r9-btn{flex:1;min-height:24px}\n.r9-id input:focus-visible{outline:2px solid #79afff;outline-offset:2px}\n.r9-flex{justify-content:space-between}\n.r9-flex .r9-btn,.r9-mode{font-size:11.5px;min-height:23px}\n.r91-group{flex:none;color:#b999fa;font-size:11px;padding:5px 6px 2px;border-top:1px solid #262626}\n.r91-next{color:#91baf9;font-size:11px;padding:3px 4px;overflow-wrap:anywhere}\n.r91-clear:enabled{color:#eaa1a1}\n.t3cq-root .t3cq-hint{font-size:11px}\n.t3cq-root .t3cq-title{white-space:nowrap}\n.t3cq-root .t3cq-bar-row{height:auto;min-height:25px;flex-wrap:wrap;gap:3px}\n.t3cq-root .t3cq-panel-inner{max-height:100%;min-height:0}\n.t3cq-root .t3cq-list{min-height:28px}\n.r9-extra{font-size:11px;max-height:min(80px,12vh);line-height:19px}\n@container(max-width:310px){\n .t3cq-root .t3cq-cols,.t3cq-root .t3cq-row{grid-template-columns:72px minmax(0,1.22fr) minmax(0,1fr);gap:3px}\n .r9-id{gap:4px}\n .t3cq-root .t3cq-toggle{margin-left:auto}\n}\n@media(max-height:600px){.r9-extra{max-height:45px}.r9-foot{padding-block:2px}}\n@media(prefers-reduced-motion:reduce){.t3cq-root *{transition:none!important;animation:none!important}}\n"));
+}
+function LocalQuotaPanel({envs,now}){
+ const h=Q.createElement,[sort,setSort]=Q.useState("current"),[tick,setTick]=Q.useState(()=>Date.now());
+ Q.useEffect(()=>{const id=setInterval(()=>setTick(Date.now()),30000);return ()=>clearInterval(id)},[]);
+ const instant=Math.max(tick,Number(now)||0);
+ const rows=localQuotaOrder(localQuotaRows(envs,instant),sort);
+ if(!rows.length)return null;
+ const text="var(--muted-foreground)",line="1px solid var(--border)";
+ const meter=(v,kind,row)=>{
+  if(!v||v.expired)return h("span",{style:{color:text}},v?.expired?"待刷新":"—");
+  const pct=v.left;
+  const bg=row.stale?"var(--muted-foreground)":pct<=10?"#e55555":pct<=25?"#ef923f":pct<=50?"#d6af38":"#24b383";
+  return h("div",{style:{display:"flex",alignItems:"center",gap:9},title:kind+" 剩余 "+pct+"%"},
+   h("span",{style:{fontWeight:550,width:"4ch",textAlign:"right"}},pct+"%"),
+   h("div",{role:"meter","aria-label":row.name+" "+kind+" 剩余","aria-valuemin":0,"aria-valuemax":100,"aria-valuenow":pct,style:{flex:1,height:5,minWidth:32,maxWidth:116,borderRadius:5,background:"color-mix(in srgb,currentColor 13%,transparent)"}},
+    h("div",{style:{width:pct+"%",height:5,borderRadius:5,background:bg}})));
+ };
+ const reset=v=>h("time",{title:Number.isFinite(v?.reset)?new Date(v.reset).toLocaleString("zh-CN"):undefined,style:{color:text}},localQuotaReset(v,instant));
+ const cell={padding:"10px 12px",textAlign:"left",verticalAlign:"middle",whiteSpace:"nowrap",borderTop:line};
+ const td=(item,style={})=>h("td",{style:{...cell,...style}},item);
+ return h("section",{"data-local-quotas":"v1","aria-label":"Codex 账号额度明细",className:"rounded-xl border",style:{minWidth:0,maxWidth:"100%",overflow:"hidden",fontVariantNumeric:"tabular-nums",fontSize:12}},
+ h("div",{style:{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",padding:"13px 15px"}},
+ h("h3",{className:"text-sm font-medium"},"账号额度明细"),
+ h("span",{style:{color:text}},rows.length+" 个入口"),
+ h("select",{"aria-label":"额度明细排序",value:sort,onChange:e=>setSort(e.target.value),style:{marginLeft:"auto",fontSize:12,padding:"4px 8px",border:line,borderRadius:6,color:"inherit",background:"var(--background)"}},
+ ...[["current","最近会话优先"],["session","短期剩余最多"],["weekly","周剩余最多"],["name","按名称"]].map(([id,label])=>h("option",{key:id,value:id},label)))),
+ h("div",{style:{overflowX:"auto"}},h("table",{style:{borderCollapse:"collapse",minWidth:690,width:"100%"}},
+ h("thead",null,h("tr",null,...["账号","Session 剩余","短期重置","Weekly 剩余","每周重置","上次检查"].map((label,i)=>h("th",{key:label,scope:"col",style:{...cell,color:text,fontWeight:500,background:"color-mix(in srgb,currentColor 4%,transparent)",width:i===1||i===3?"19%":undefined}},label)))),
+ h("tbody",null,...rows.map(row=>h("tr",{key:row.key,style:{background:row.active?"color-mix(in srgb,#329af5 10%,transparent)":undefined}},
+ h("th",{scope:"row",style:{...cell,fontWeight:550}},row.name,
+ row.active?h("span",{style:{fontSize:11,marginLeft:6,color:"var(--muted-foreground)"}},"最近会话"):null,
+ row.state?h("div",{style:{color:text,fontSize:11,fontWeight:400}},row.state):null),
+ td(row.weeklyOnly?"无小时限额":meter(row.session,"Session",row)),td(reset(row.session)),td(meter(row.weekly,"Weekly",row)),td(reset(row.weekly)),
+ td(h("time",{title:Number.isFinite(row.at)?new Date(row.at).toLocaleString("zh-CN"):undefined},localQuotaClock(row.at)),{color:text})))))),
+ h("div",{style:{padding:"9px 12px",borderTop:line,fontSize:11,color:text}},"按入口显示原始剩余量，同一账号不重复相加。周额度用尽时，短期余额暂不可用。用页面顶部的刷新按钮更新读数。"));
+}
+// Embedded conversation statistics card + left-anchored glass popover (v2).
+const T3TS_SCOPE_KEY = "t3.threadStats.scope";
+let t3tsTokenPromise = null;
+
+function t3tsReadScope() {
+  try {
+    return localStorage.getItem(T3TS_SCOPE_KEY) === "main" ? "main" : "all";
+  } catch {
+    return "all";
+  }
+}
+
+function t3tsWriteScope(v) {
+  try { localStorage.setItem(T3TS_SCOPE_KEY, v); } catch {}
+}
+
+function t3tsFmtTok(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e9) return (v / 1e9).toFixed(v >= 1e10 ? 0 : 1).replace(/\.0$/, "") + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e5 ? 0 : v >= 1e4 ? 1 : 1).replace(/\.0$/, "") + "k";
+  return String(Math.round(v));
+}
+
+function t3tsFmtTokExact(n) {
+  return Math.round(Number(n) || 0).toLocaleString("en-US");
+}
+
+function t3tsFmtUsd(v) {
+  const n = Number(v) || 0;
+  if (n <= 0) return "$0.00";
+  if (n < 0.01) return "<$0.01";
+  if (n < 1) return "$" + n.toFixed(3).replace(/0$/, "");
+  if (n < 100) return "$" + n.toFixed(2);
+  return "$" + n.toFixed(1);
+}
+
+function t3tsFmtPct(r) {
+  const n = Math.max(0, Math.min(1, Number(r) || 0)) * 100;
+  if (n === 0) return "0%";
+  if (n < 1) return n < 0.05 ? "<0.1%" : n.toFixed(1) + "%";
+  return (n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, "")) + "%";
+}
+
+function t3tsFmtDur(ms) {
+  const v = Number(ms) || 0;
+  if (v <= 0) return "—";
+  if (v < 1000) return "<1s";
+  const s = Math.round(v / 1000);
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60), remS = s % 60;
+  if (m < 60) return remS ? m + "m" + remS + "s" : m + "m";
+  const h = Math.floor(m / 60), remM = m % 60;
+  return remM ? h + "h" + remM + "m" : h + "h";
+}
+
+function t3tsFmtDurShort(ms) {
+  const v = Number(ms) || 0;
+  if (v <= 0) return "";
+  const s = Math.round(v / 1000);
+  if (s < 60) return s + "s";
+  const m = Math.round(s / 60);
+  if (m < 60) return m + "m";
+  const h = Math.floor(m / 60), rm = m % 60;
+  return rm ? h + "h" + rm + "m" : h + "h";
+}
+
+function t3tsShortModel(m) {
+  const s = String(m || "unknown").trim();
+  const bare = s.includes("/") ? s.slice(s.lastIndexOf("/") + 1) : s;
+  return bare.replace(/^gemini-pro-orchestrator-/, "orch-").replace(/^gemini-flash-worker-agy$/, "flash-worker");
+}
+
+function t3tsFamily(driver, model) {
+  const d = String(driver || "").toLowerCase();
+  const m = String(model || "").toLowerCase();
+  if (d.includes("antigravity") || m.includes("gemini")) return "gemini";
+  if (d.includes("codex") || m.includes("gpt-") || m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4")) return "gpt";
+  if (d.includes("claude") || m.includes("claude")) return "claude";
+  if (d.includes("opencode") || m.includes("deepseek") || m.includes("qwen")) return "opencode";
+  return "other";
+}
+
+function t3tsFamilyColor(fam) {
+  switch (fam) {
+    case "gemini": return "var(--ts-gem)";
+    case "gpt": return "var(--ts-gpt)";
+    case "claude": return "var(--ts-cld)";
+    case "opencode": return "var(--ts-oc)";
+    default: return "var(--ts-m)";
+  }
+}
+
+function t3tsEndpoint(threadId) {
+  try {
+    if (typeof t3HttpUrl === "function") {
+      return t3HttpUrl("/api/workspace-thread-stats", { threadId });
+    }
+  } catch {}
+  return "/api/workspace-thread-stats?threadId=" + encodeURIComponent(threadId);
+}
+
+async function t3tsGetBearerToken(forceRefresh) {
+  if (typeof window === "undefined" || typeof window.desktopBridge?.getLocalEnvironmentBearerToken !== "function") {
+    return null;
+  }
+  if (forceRefresh) t3tsTokenPromise = null;
+  if (!t3tsTokenPromise) {
+    t3tsTokenPromise = Promise.resolve()
+      .then(() => window.desktopBridge.getLocalEnvironmentBearerToken())
+      .catch((err) => {
+        t3tsTokenPromise = null;
+        throw err;
+      });
+  }
+  return t3tsTokenPromise;
+}
+
+async function t3tsFetchStats(threadId, signal, decisionOnly=false) {
+  const url = t3tsEndpoint(threadId)+(decisionOnly?"&r114=1":"");
+  const hasBridge = typeof window !== "undefined" && typeof window.desktopBridge?.getLocalEnvironmentBearerToken === "function";
+  const doFetch = async (forceRefresh) => {
+    if (hasBridge) {
+      const token = await t3tsGetBearerToken(forceRefresh);
+      return fetch(url, {
+        headers: token ? { Authorization: "Bearer " + token } : {},
+        credentials: "omit",
+        signal,
+      });
+    }
+    return fetch(url, { credentials: "include", signal });
+  };
+  let res = await doFetch(false);
+  if (res.status === 401 && hasBridge) {
+    res = await doFetch(true);
+  }
+  if (res.status === 404) return { found: false, threadId };
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+function t3tsBuildMarkdown(data, scopeKey) {
+  const sc = scopeKey === "main" ? data.main : data.withSubagents;
+  const label = scopeKey === "main" ? "仅主对话" : (data.subagentCount > 0 ? `含 ${data.subagentCount} 个子代理` : "主对话");
+  const lines = [
+    `## 对话信息摘要 (${label})`,
+    `- **Thread**: \`${data.threadId}\``,
+    `- **总消耗**: ${t3tsFmtTok(sc.tokens.total)} (${t3tsFmtTokExact(sc.tokens.total)} tokens, ${sc.turns.reported}/${sc.turns.total} 轮实测)`,
+    `- **输入 / 缓存**: 输入 ${t3tsFmtTok(sc.tokens.input)}（新增 ${t3tsFmtTok(sc.tokens.freshInput)}，缓存命中 ${t3tsFmtTok(sc.tokens.cachedInput)} / ${t3tsFmtPct(sc.tokens.cacheHitRate)}）`,
+    `- **输出 / 思考**: 输出 ${t3tsFmtTok(sc.tokens.output)}（含思考 ${t3tsFmtTok(sc.tokens.reasoning)}）`,
+    `- **参考费用**: ${sc.cost.totalUsd > 0 ? "≈ " + t3tsFmtUsd(sc.cost.totalUsd) + (sc.cost.hasFallback ? " (含参考价*)" : "") : "未计价"}${sc.cost.cacheSavingsUsd > 0.005 ? ` · 缓存节省 ${t3tsFmtUsd(sc.cost.cacheSavingsUsd)}` : ""}`,
+    `- **耗时**: 活跃 ${t3tsFmtDur(sc.timing.activeDurationMs)} · 跨度 ${t3tsFmtDur(sc.timing.spanDurationMs)}`,
+  ];
+  if (sc.models.length) {
+    lines.push("", "### 模型分账");
+    for (const m of sc.models) {
+      const c = m.costSource === "unpriced" ? "未计价" : `≈ ${t3tsFmtUsd(m.costUsd)}${m.costSource === "fallback" ? "*" : ""}`;
+      lines.push(`- ${m.model} (${m.turns}轮): ${t3tsFmtTok(m.totalTokens)} · 输 ${t3tsFmtTok(m.inputTokens)} (缓存 ${t3tsFmtPct(m.cacheHitRate)}) · 出 ${t3tsFmtTok(m.outputTokens)} · ${c}`);
+    }
+  }
+  const a = sc.activity;
+  lines.push("", `**活动**: 命令 ${a.commands} · 工具 ${a.tools} · 改文件 ${a.fileChanges} · 快照 ${a.checkpoints} · 思考 ${a.reasoningSteps} · 交接 ${a.handoffs} · 错/断 ${a.errors + a.interrupts}`);
+  return lines.join("\n");
+}
+
+const T3TS_CSS = `
+.t3ts-wrap{--ts-f:var(--foreground,#e5e7eb);--ts-m:var(--muted-foreground,#9ca3af);--ts-b:var(--border,rgba(255,255,255,.12));min-width:0;container-type:inline-size}
+.t3ts-inline{padding:8px calc(var(--spacing,.25rem) * 2) 10px}
+.t3ts-wrap:has(>section) .t3ts-inline{margin-top:-6px;padding:0 calc(var(--spacing,.25rem) * 2) 8px}
+.t3ts-trigger{appearance:none;border:0;background:transparent;font:inherit;color:var(--ts-f);width:100%;display:flex;flex-direction:column;gap:1.5px;padding:5px calc(var(--spacing,.25rem) * 2.5);border-radius:8px;text-align:left;cursor:pointer;transition:background .14s ease}
+.t3ts-trigger:hover,.t3ts-trigger[aria-expanded=true]{background:color-mix(in srgb,var(--ts-f) 6%,transparent)}
+.t3ts-trigger:focus-visible{outline:2px solid var(--ring,var(--ts-f));outline-offset:-1px}
+.t3ts-row1,.t3ts-row2{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.t3ts-row1{height:18px;font-size:12px;line-height:18px}
+.t3ts-lbl{flex:none;color:var(--ts-m);font-weight:400;min-width:36px}
+.t3ts-main{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:flex-end;gap:4.5px;overflow:hidden;font-variant-numeric:tabular-nums}
+.t3ts-tot{font-weight:600;color:var(--ts-f)}
+.t3ts-tilde{color:var(--ts-m);font-weight:400;margin-left:0}
+.t3ts-usd{font-size:11px;font-weight:500;color:color-mix(in srgb,#fbbf24 38%,var(--ts-f))}
+:root:not(.dark) .t3ts-usd{color:color-mix(in srgb,#b45309 62%,var(--ts-f))}
+.t3ts-sep{color:color-mix(in srgb,var(--ts-m) 50%,transparent);font-size:10px}
+.t3ts-hit{font-size:10.5px;color:var(--ts-m)}
+.t3ts-chev{flex:none;width:12px;height:12px;color:var(--ts-m);opacity:.72;transition:transform .16s ease,opacity .14s ease,color .14s ease}
+.t3ts-trigger:hover .t3ts-chev{transform:translateX(1.5px);opacity:.95;color:var(--ts-f)}
+.t3ts-trigger[aria-expanded=true] .t3ts-chev{transform:translateX(1.5px);opacity:1;color:var(--ts-f)}
+.t3ts-row2{justify-content:flex-end;padding:0 17px 0 0;font-size:10px;line-height:14px;color:color-mix(in srgb,var(--ts-m) 90%,transparent);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.t3ts-row2-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.t3ts-quiet{flex:1;text-align:right;font-size:11px;color:var(--ts-m);overflow:hidden;text-overflow:ellipsis}
+@container (max-width:248px){.t3ts-hit,.t3ts-hit-sep{display:none}.t3ts-row2{padding-right:0;font-size:9.5px}.t3ts-lbl{min-width:30px}}
+.t3ts-pop{--ts-f:var(--foreground,#e5e7eb);--ts-m:var(--muted-foreground,#9ca3af);--ts-b:var(--border,rgba(255,255,255,.12));--ts-cr:color-mix(in srgb,#64748b 62%,var(--ts-f));--ts-fi:var(--ts-f);--ts-rs:#a855f7;--ts-vo:#2dd4bf;--ts-gpt:#ffffff;--ts-gem:#a855f7;--ts-oc:#2dd4bf;--ts-cld:#f59e0b;--ts-save:#34d399;--ts-card:color-mix(in srgb,var(--ts-f) 4.2%,transparent);--ts-div:color-mix(in srgb,var(--ts-b) 52%,transparent);position:fixed;z-index:80;box-sizing:border-box;width:min(392px,calc(100vw - 24px));max-height:min(680px,calc(100vh - 24px));display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:color-mix(in srgb,var(--background,#12141a) 88%,transparent);-webkit-backdrop-filter:blur(22px) saturate(145%);backdrop-filter:blur(22px) saturate(145%);border:1px solid color-mix(in srgb,var(--ts-b) 88%,transparent);box-shadow:0 18px 48px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.07);color:var(--ts-f);font-size:11.5px;line-height:1.35}
+:root:not(.dark) .t3ts-pop{--ts-fi:#18181b;--ts-rs:#9333ea;--ts-vo:#0d9488;--ts-cr:#94a3b8;--ts-gpt:#18181b;--ts-gem:#9333ea;--ts-oc:#0d9488;--ts-cld:#d97706;--ts-save:#059669;--ts-card:rgba(24,24,27,.035);--ts-div:rgba(24,24,27,.09);background:color-mix(in srgb,var(--background,#ffffff) 94%,transparent);border-color:rgba(24,24,27,.11);box-shadow:0 16px 40px rgba(0,0,0,.14),inset 0 1px 0 rgba(255,255,255,.8)}
+.t3ts-pop *{box-sizing:border-box}
+.t3ts-ph{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px 8px;border-bottom:1px solid var(--ts-div)}
+.t3ts-ph-l{display:flex;align-items:center;gap:6px;min-width:0}
+.t3ts-ph-t{font-size:12.5px;font-weight:600;white-space:nowrap}
+.t3ts-cov{font-size:9.5px;padding:1.5px 6px;border-radius:999px;background:color-mix(in srgb,var(--ts-f) 7%,transparent);color:var(--ts-m);white-space:nowrap;font-variant-numeric:tabular-nums}
+.t3ts-cov-warn{color:#f59e0b;background:color-mix(in srgb,#f59e0b 13%,transparent)}
+:root:not(.dark) .t3ts-cov-warn{color:#b45309;background:rgba(245,158,11,.13)}
+.t3ts-ph-r{display:flex;align-items:center;gap:4px;flex:none}
+.t3ts-seg{display:inline-flex;padding:2px;border-radius:7px;background:color-mix(in srgb,var(--ts-f) 6%,transparent);border:1px solid var(--ts-div)}
+.t3ts-seg button{appearance:none;border:0;background:transparent;color:var(--ts-m);font:inherit;font-size:10px;font-weight:500;padding:2px 6.5px;border-radius:5px;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s,box-shadow .12s}
+.t3ts-seg button[aria-pressed=true]{background:color-mix(in srgb,var(--ts-f) 15%,transparent);color:var(--ts-f)}
+:root:not(.dark) .t3ts-seg button[aria-pressed=true]{background:#ffffff;color:#18181b;box-shadow:0 1px 2px rgba(0,0,0,.09)}
+.t3ts-ib{appearance:none;border:1px solid var(--ts-div);background:var(--ts-card);color:var(--ts-m);font:inherit;font-size:10px;height:22px;padding:0 6px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;gap:3px;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+.t3ts-ib:hover{background:color-mix(in srgb,var(--ts-f) 10%,transparent);color:var(--ts-f)}
+.t3ts-ib-sq{width:22px;padding:0}
+.t3ts-ib:focus-visible,.t3ts-seg button:focus-visible,.t3ts-bar:focus-visible,.t3ts-more:focus-visible{outline:1.5px solid color-mix(in srgb,var(--ts-f) 55%,transparent);outline-offset:1px}
+.t3ts-pb{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:9px 12px 11px;display:flex;flex-direction:column;gap:9px}
+.t3ts-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.t3ts-kpi{padding:7px 9px;border-radius:10px;background:var(--ts-card);border:1px solid var(--ts-div);display:flex;flex-direction:column;gap:1.5px;min-width:0}
+.t3ts-kpi-k{font-size:9.5px;color:var(--ts-m)}
+.t3ts-kpi-v{font-size:14.5px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--ts-f);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3ts-kpi-s{font-size:9.5px;color:var(--ts-m);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3ts-save{color:var(--ts-save);font-weight:500}
+.t3ts-sec{display:flex;flex-direction:column;gap:4.5px;min-width:0}
+.t3ts-sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;font-weight:500;color:var(--ts-m)}
+.t3ts-comp{display:flex;height:7px;border-radius:999px;overflow:hidden;gap:1px;background:color-mix(in srgb,var(--ts-f) 8%,transparent)}
+.t3ts-comp i{display:block;height:100%}
+.t3ts-leg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5px 10px;font-size:10px;font-variant-numeric:tabular-nums}
+.t3ts-leg-i{display:flex;align-items:center;gap:5px;min-width:0;color:var(--ts-m)}
+.t3ts-dot{flex:none;width:6px;height:6px;border-radius:999px}
+.t3ts-leg-v{margin-left:auto;color:var(--ts-f);font-weight:500;white-space:nowrap}
+.t3ts-group{border-radius:10px;background:var(--ts-card);border:1px solid var(--ts-div);overflow:hidden;display:flex;flex-direction:column}
+.t3ts-grow{padding:5px 8px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.t3ts-grow+.t3ts-grow{border-top:1px solid var(--ts-div)}
+.t3ts-grow-top{display:flex;align-items:center;gap:5px;min-width:0;font-variant-numeric:tabular-nums}
+.t3ts-fdot{flex:none;width:5px;height:5px;border-radius:999px}
+.t3ts-mname{font-size:11px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.t3ts-badge{flex:none;font-size:9px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--ts-f) 6.5%,transparent);color:var(--ts-m);line-height:14px}
+.t3ts-mmeta{font-size:9.5px;color:var(--ts-m);white-space:nowrap;flex:none}
+.t3ts-mc{font-size:10.5px;font-weight:600;white-space:nowrap;flex:none;min-width:46px;text-align:right}
+.t3ts-mc-wide{min-width:0}
+.t3ts-track{height:2.5px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--ts-f) 8%,transparent)}
+.t3ts-track i{display:block;height:100%;border-radius:inherit;opacity:.85}
+.t3ts-sdot{flex:none;width:5px;height:5px;border-radius:999px;background:#22c55e}
+.t3ts-sdot-run{background:#38bdf8}.t3ts-sdot-err{background:#ef4444}.t3ts-sdot-main{background:var(--ts-gem)}
+.t3ts-more{appearance:none;border:0;border-top:1px solid var(--ts-div);background:transparent;color:var(--ts-m);font:inherit;font-size:10px;padding:4px 8px;cursor:pointer;text-align:center;transition:background .12s,color .12s}
+.t3ts-more:hover{background:color-mix(in srgb,var(--ts-f) 5%,transparent);color:var(--ts-f)}
+.t3ts-readout{font-size:10px;color:var(--ts-m);background:var(--ts-card);border:1px solid var(--ts-div);padding:4px 7px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;min-height:22px;line-height:13px}
+.t3ts-readout strong{color:var(--ts-f);font-weight:600}
+.t3ts-chart{display:flex;align-items:flex-end;gap:2px;height:46px;padding:4px 2px 0;border-bottom:1px solid var(--ts-div)}
+.t3ts-bar{appearance:none;border:0;padding:0;flex:1;min-width:2px;max-width:16px;border-radius:2px 2px 0 0;background:var(--bc,var(--ts-m));opacity:.58;cursor:pointer;position:relative;transition:opacity .1s,transform .1s}
+.t3ts-bar-sub{box-shadow:inset 0 2px 0 rgba(255,255,255,.65)}
+:root:not(.dark) .t3ts-bar-sub{box-shadow:inset 0 2px 0 rgba(0,0,0,.38)}
+.t3ts-bar-na{background:color-mix(in srgb,var(--ts-m) 22%,transparent);border-top:1px dashed var(--ts-m);opacity:.75}
+.t3ts-bar:hover,.t3ts-bar[data-sel=yes]{opacity:1;transform:translateY(-1px)}
+.t3ts-act{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.t3ts-pill{padding:4px 5px;border-radius:7px;background:var(--ts-card);border:1px solid var(--ts-div);display:flex;flex-direction:column;align-items:center;gap:1px;font-variant-numeric:tabular-nums}
+.t3ts-pill strong{font-size:11.5px;font-weight:600;line-height:1.1}
+.t3ts-pill span{font-size:9px;color:var(--ts-m);white-space:nowrap}
+.t3ts-note{font-size:9.5px;color:color-mix(in srgb,var(--ts-m) 85%,transparent);line-height:1.35}
+@media (prefers-reduced-motion:reduce){.t3ts-wrap *,.t3ts-pop *{transition:none!important}}
+`;
+
+function ThreadStatsBlock(props) {if(!r12Flags.stats)return props.nativeContext;
+  const h = Q.createElement;
+  const { threadId, draftId, createPortal, nativeContext, contextKey, mockStats } = props || {};
+  const [scope, setScopeState] = Q.useState(t3tsReadScope);
+  const [open, setOpen] = Q.useState(false);
+  const [data, setData] = Q.useState(mockStats && mockStats.found !== false ? mockStats : null);
+  const [status, setStatus] = Q.useState(mockStats ? (mockStats.found === false ? "unavailable" : "ready") : (draftId || !threadId ? "empty" : "loading"));
+  const [copied, setCopied] = Q.useState(false);
+  const [barMode, setBarMode] = Q.useState("total");
+  const [hoverIdx, setHoverIdx] = Q.useState(null);
+  const [showAllModels, setShowAllModels] = Q.useState(false);
+  const [showAllSubs, setShowAllSubs] = Q.useState(false);
+  const [pos, setPos] = Q.useState(null);
+  const [rev, setRev] = Q.useState(0);
+  const trigRef = Q.useRef(null);
+  const popRef = Q.useRef(null);
+  const prevThreadRef = Q.useRef(threadId);
+  const copyTimerRef = Q.useRef(null);
+  const lastFetchRef = Q.useRef(0);
+
+  const setScope = (v) => {
+    setScopeState(v);
+    t3tsWriteScope(v);
+    setHoverIdx(null);
+  };
+
+  Q.useEffect(() => {
+    if (prevThreadRef.current !== threadId) {
+      prevThreadRef.current = threadId;
+      setOpen(false);
+      setHoverIdx(null);
+      setShowAllModels(false);
+      setShowAllSubs(false);
+      lastFetchRef.current = 0;
+      if (!mockStats) {
+        setData(null);
+        setStatus(draftId || !threadId ? "empty" : "loading");
+      }
+    }
+  }, [threadId, draftId, mockStats]);
+
+  Q.useEffect(() => {
+    if (mockStats) {
+      setData(mockStats.found === false ? null : mockStats);
+      setStatus(mockStats.found === false ? "unavailable" : "ready");
+      return;
+    }
+    if (draftId || !threadId) {
+      setData(null);
+      setStatus("empty");
+      return;
+    }
+    lastFetchRef.current = Date.now();
+    const ctrl = new AbortController();
+    t3tsFetchStats(threadId, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        if (!res || res.found === false) {
+          setData(null);
+          setStatus("unavailable");
+        } else {
+          setData(res);
+          setStatus("ready");
+        }
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || err?.name === "AbortError") return;
+        setData((prev) => prev || null);
+        setStatus((prev) => (prev === "ready" ? "ready" : "error"));
+      });
+    return () => ctrl.abort();
+  }, [threadId, draftId, mockStats, rev, contextKey]);
+
+  Q.useEffect(() => {
+    if (mockStats || draftId || !threadId) return;
+    const ms = open ? 8000 : 30000;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") setRev((x) => x + 1);
+    }, ms);
+    const onFocus = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchRef.current >= 5000) {
+        setRev((x) => x + 1);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [open, mockStats, draftId, threadId]);
+
+  const computePos = Q.useCallback(() => {
+    const trig = trigRef.current;
+    if (!trig) return;
+    const card = trig.closest(".dropdown-glass") || trig;
+    const rect = card.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = Math.min(392, vw - 24);
+    const maxH = Math.min(680, vh - 24);
+    let left = rect.left - w - 10;
+    if (left < 12) left = Math.min(vw - w - 12, rect.right + 10);
+    if (left < 12) left = Math.max(12, vw - w - 12);
+    const topAnchor = trig.getBoundingClientRect().top - 56;
+    const top = Math.max(12, Math.min(topAnchor, vh - maxH - 12));
+    setPos({ left, top, width: w, maxHeight: maxH });
+  }, []);
+
+  Q.useEffect(() => {
+    if (!open) return;
+    computePos();
+    const onResize = () => computePos();
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        trigRef.current?.focus();
+      }
+    };
+    const onDown = (e) => {
+      const target = e.target;
+      if (popRef.current?.contains(target) || trigRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    window.addEventListener("resize", onResize);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [open, computePos]);
+
+  Q.useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
+
+  const effectiveScope = data && data.subagentCount > 0 ? scope : "main";
+  const sc = data ? (effectiveScope === "main" ? data.main : data.withSubagents) : null;
+  const hasStats = !!sc && (sc.turns.total > 0 || sc.tokens.total > 0);
+  const canOpen = !!data && hasStats;
+
+  const onCopy = () => {
+    if (!data) return;
+    const md = t3tsBuildMarkdown(data, effectiveScope);
+    const done = () => {
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(md).then(done).catch(() => {});
+    } else {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = md;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        done();
+      } catch {}
+    }
+  };
+
+  const renderInlineContent = () => {
+    if (status === "empty" || (status === "ready" && !hasStats)) {
+      return h("div", { className: "t3ts-row1" }, h("span", { className: "t3ts-lbl" }, "累计"), h("span", { className: "t3ts-quiet" }, "暂无消耗记录"));
+    }
+    if (status === "loading" && !hasStats) {
+      return h("div", { className: "t3ts-row1" }, h("span", { className: "t3ts-lbl" }, "累计"), h("span", { className: "t3ts-quiet" }, "读取中…"));
+    }
+    if (status === "unavailable" || status === "error") {
+      return h("div", { className: "t3ts-row1" }, h("span", { className: "t3ts-lbl" }, "累计"), h("span", { className: "t3ts-quiet" }, status === "error" ? "读取失败 · 点此重试" : "暂无本地统计"));
+    }
+    const { tokens, cost, turns, timing } = sc;
+    const parts = [];
+    if (turns.total > 0) parts.push(turns.total + "轮");
+    if (effectiveScope === "all" && data.subagentCount > 0) parts.push(data.subagentCount + "子代理");
+    if (tokens.output > 0) parts.push(t3tsFmtTok(tokens.output) + "出");
+    const dur = t3tsFmtDurShort(timing.activeDurationMs);
+    if (dur) parts.push(dur);
+
+    const usdText = cost.totalUsd > 0 ? "≈" + t3tsFmtUsd(cost.totalUsd) : (turns.reported > 0 ? "未计价" : "");
+    return [
+      h("div", { key: "r1", className: "t3ts-row1" },
+        h("span", { className: "t3ts-lbl" }, "累计"),
+        h("span", { className: "t3ts-main" },
+          h("span", { className: "t3ts-tot" }, t3tsFmtTok(tokens.total), turns.unavailable > 0 ? h("span", { className: "t3ts-tilde", title: `${turns.reported}/${turns.total} 轮实测` }, "~") : null),
+          usdText ? h("span", { className: "t3ts-sep", "aria-hidden": true }, "·") : null,
+          usdText ? h("span", { className: "t3ts-usd" }, usdText) : null,
+          tokens.input > 0 ? h("span", { className: "t3ts-sep t3ts-hit-sep", "aria-hidden": true }, "·") : null,
+          tokens.input > 0 ? h("span", { className: "t3ts-hit" }, "命中 " + t3tsFmtPct(tokens.cacheHitRate)) : null,
+        ),
+        h("svg", { className: "t3ts-chev", viewBox: "0 0 12 12", fill: "none", "aria-hidden": true },
+          h("path", { d: "M4.5 2.5L8 6L4.5 9.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" }))),
+      parts.length ? h("div", { key: "r2", className: "t3ts-row2" }, h("span", { className: "t3ts-row2-txt" }, parts.join(" · "))) : null,
+    ];
+  };
+
+  const renderPopover = () => {
+    if (!open || !data || !sc || !pos) return null;
+    const { tokens, cost, turns, timing, models, timeline, truncatedTurns, activity } = sc;
+    const compDenom = Math.max(1, tokens.total);
+    const segs = [
+      { k: "缓存命中", v: tokens.cachedInput, c: "var(--ts-cr)" },
+      { k: "新增输入", v: tokens.freshInput + tokens.cacheWrite, c: "var(--ts-fi)" },
+      { k: "思考", v: tokens.reasoning, c: "var(--ts-rs)" },
+      { k: "可见输出", v: tokens.visibleOutput, c: "var(--ts-vo)" },
+    ];
+    const visModels = showAllModels ? models : models.slice(0, 4);
+    const maxModelTok = Math.max(1, ...models.map((m) => m.totalTokens));
+    const metricVal = (t) => barMode === "delta" ? (t.freshInputTokens + t.outputTokens) : t.totalTokens;
+    let peakIdx = -1, peakVal = 0;
+    for (let i = 0; i < timeline.length; i++) {
+      const t = timeline[i];
+      if (t.usageStatus === "unavailable") continue;
+      const v = metricVal(t);
+      if (v > peakVal) { peakVal = v; peakIdx = i; }
+    }
+    const maxBar = Math.max(1, peakVal);
+    const selTurn = hoverIdx != null ? timeline[hoverIdx] : (peakIdx >= 0 ? timeline[peakIdx] : timeline[timeline.length - 1] || null);
+    const isPeakDefault = hoverIdx == null && peakIdx >= 0;
+    const covText = turns.total > 0 && turns.reported === turns.total ? "全部实测" : `${turns.reported}/${turns.total} 实测`;
+    const covWarn = turns.unavailable > 0 || turns.partial > 0;
+    const subs = data.subagents || [];
+    const visSubs = showAllSubs ? subs : subs.slice(0, 4);
+    const mainRowTok = data.main.tokens.total;
+    const maxSubTok = Math.max(1, mainRowTok, ...subs.map((s) => s.totalTokens));
+
+    const actCells = [
+      ["命令", activity.commands],
+      ["工具", activity.tools],
+      ["改文件", activity.fileChanges],
+      ["快照", activity.checkpoints],
+      ["思考", activity.reasoningSteps],
+      ["交接", activity.handoffs],
+      ["错/断", activity.errors + activity.interrupts],
+      ["消息", activity.userMessages + activity.assistantMessages],
+    ];
+
+    const fmtTurnLine = (t) => {
+      const tag = t.isSubagent ? "[子代理] " : "";
+      if (t.usageStatus === "unavailable") return `${tag}${t.label} · ${t3tsShortModel(t.model)} · 未上报`;
+      const hit = t.inputTokens > 0 ? t3tsFmtPct(t.cachedInputTokens / t.inputTokens) : "0%";
+      return `${tag}${t.label} · ${t3tsShortModel(t.model)} · 输 ${t3tsFmtTok(t.inputTokens)}(${hit}) · 出 ${t3tsFmtTok(t.outputTokens)}`
+        + (t.costUsd > 0 ? ` · ≈${t3tsFmtUsd(t.costUsd)}` : "")
+        + (t.durationMs ? ` · ${t3tsFmtDurShort(t.durationMs)}` : "");
+    };
+
+    const popNode = h("div", {
+      ref: popRef,
+      role: "dialog",
+      "aria-label": "对话信息明细",
+      "data-thread-stats-pop": "v2",
+      className: "t3ts-pop",
+      style: { left: pos.left + "px", top: pos.top + "px", width: pos.width + "px", maxHeight: pos.maxHeight + "px" },
+    },
+      h("div", { className: "t3ts-ph" },
+        h("div", { className: "t3ts-ph-l" },
+          h("span", { className: "t3ts-ph-t" }, "对话信息"),
+          h("span", { className: "t3ts-cov" + (covWarn ? " t3ts-cov-warn" : ""), title: `完成 ${turns.total - turns.running - turns.failed - turns.interrupted - turns.cancelled} · 中断 ${turns.interrupted} · 失败 ${turns.failed} · 取消 ${turns.cancelled}` }, covText),
+        ),
+        h("div", { className: "t3ts-ph-r" },
+          data.subagentCount > 0 ? h("div", { className: "t3ts-seg", role: "group", "aria-label": "统计范围" },
+            h("button", { type: "button", "aria-pressed": effectiveScope === "all", onClick: () => setScope("all") }, "含子代理"),
+            h("button", { type: "button", "aria-pressed": effectiveScope === "main", onClick: () => setScope("main") }, "仅主对话"),
+          ) : null,
+          h("button", { type: "button", className: "t3ts-ib", onClick: onCopy, title: "复制 Markdown 摘要" }, copied ? "已复制" : "复制"),
+          h("button", { type: "button", className: "t3ts-ib t3ts-ib-sq", onClick: () => setRev((x) => x + 1), title: "刷新", "aria-label": "刷新" },
+            h("svg", { viewBox: "0 0 12 12", width: 11, height: 11, fill: "none", "aria-hidden": true },
+              h("path", { d: "M10 6a4 4 0 1 1-1.17-2.83M10 2.2v2.2H7.8", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" }))),
+          h("button", { type: "button", className: "t3ts-ib t3ts-ib-sq", onClick: () => { setOpen(false); trigRef.current?.focus(); }, title: "关闭", "aria-label": "关闭" },
+            h("svg", { viewBox: "0 0 12 12", width: 10, height: 10, fill: "none", "aria-hidden": true },
+              h("path", { d: "M2.5 2.5l7 7m0-7l-7 7", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" }))),
+        ),
+      ),
+      h("div", { className: "t3ts-pb" },
+        h("div", { className: "t3ts-kpis" },
+          h("div", { className: "t3ts-kpi" },
+            h("span", { className: "t3ts-kpi-k" }, "总消耗"),
+            h("span", { className: "t3ts-kpi-v", title: t3tsFmtTokExact(tokens.total) + " tokens" }, t3tsFmtTok(tokens.total)),
+            h("span", { className: "t3ts-kpi-s" }, effectiveScope === "all" && data.subagentCount > 0 ? `含 ${data.subagentCount} 个子代理 · ${turns.total} 轮` : `仅主对话 · ${turns.total} 轮`),
+          ),
+          h("div", { className: "t3ts-kpi" },
+            h("span", { className: "t3ts-kpi-k" }, "参考费用"),
+            h("span", { className: "t3ts-kpi-v" }, cost.totalUsd > 0 ? "≈ " + t3tsFmtUsd(cost.totalUsd) + (cost.hasFallback ? "*" : "") : "未计价"),
+            h("span", { className: "t3ts-kpi-s" }, cost.cacheSavingsUsd > 0.005 ? h("span", { className: "t3ts-save" }, `缓存省 ${t3tsFmtUsd(cost.cacheSavingsUsd)}`) : "等效 API 估算"),
+          ),
+          h("div", { className: "t3ts-kpi" },
+            h("span", { className: "t3ts-kpi-k" }, "新增输入"),
+            h("span", { className: "t3ts-kpi-v", title: t3tsFmtTokExact(tokens.freshInput) + " tokens" }, t3tsFmtTok(tokens.freshInput)),
+            h("span", { className: "t3ts-kpi-s" }, tokens.input > 0 ? `缓存命中 ${t3tsFmtPct(tokens.cacheHitRate)}` : "无输入记录"),
+          ),
+          h("div", { className: "t3ts-kpi" },
+            h("span", { className: "t3ts-kpi-k" }, "输出 / 耗时"),
+            h("span", { className: "t3ts-kpi-v", title: t3tsFmtTokExact(tokens.output) + " output tokens" }, t3tsFmtTok(tokens.output)),
+            h("span", { className: "t3ts-kpi-s" }, (tokens.reasoning > 0 ? `含 ${t3tsFmtTok(tokens.reasoning)} 思 · ` : "") + "活跃 " + t3tsFmtDur(timing.activeDurationMs)),
+          ),
+        ),
+        h("div", { className: "t3ts-sec" },
+          h("div", { className: "t3ts-sec-h" }, h("span", null, "Token 构成"), h("span", null, `总输入 ${t3tsFmtTok(tokens.input)} · 总跨度 ${t3tsFmtDur(timing.spanDurationMs)}`)),
+          h("div", { className: "t3ts-comp" },
+            segs.map((s) => s.v > 0 ? h("i", { key: s.k, title: `${s.k}: ${t3tsFmtTokExact(s.v)} (${t3tsFmtPct(s.v / compDenom)})`, style: { width: Math.max(0.9, (s.v / compDenom) * 100) + "%", background: s.c } }) : null)),
+          h("div", { className: "t3ts-leg" },
+            segs.map((s) => h("div", { key: s.k, className: "t3ts-leg-i" },
+              h("span", { className: "t3ts-dot", style: { background: s.c } }),
+              h("span", null, s.k),
+              h("span", { className: "t3ts-leg-v" }, t3tsFmtTok(s.v) + " · " + t3tsFmtPct(s.v / compDenom))))),
+        ),
+        models.length ? h("div", { className: "t3ts-sec" },
+          h("div", { className: "t3ts-sec-h" }, h("span", null, "模型分账"), h("span", null, models.length + " 个模型")),
+          h("div", { className: "t3ts-group", "data-section": "models" },
+            visModels.map((m) => {
+              const col = t3tsFamilyColor(t3tsFamily(m.driver, m.model));
+              return h("div", { key: m.driver + ":" + m.model, className: "t3ts-grow", title: `${m.driver} · ${m.model}${m.fallbackModel ? " (参考价: " + m.fallbackModel + ")" : ""}` },
+                h("div", { className: "t3ts-grow-top" },
+                  h("span", { className: "t3ts-fdot", style: { background: col } }),
+                  h("span", { className: "t3ts-mname" }, t3tsShortModel(m.model)),
+                  h("span", { className: "t3ts-badge" }, m.turns + "轮"),
+                  h("span", { className: "t3ts-mmeta" }, `输${t3tsFmtTok(m.inputTokens)}(${t3tsFmtPct(m.cacheHitRate)}) · 出${t3tsFmtTok(m.outputTokens)}`),
+                  h("span", { className: "t3ts-mc" }, m.costSource === "unpriced" ? "—" : t3tsFmtUsd(m.costUsd) + (m.costSource === "fallback" ? "*" : "")),
+                ),
+                h("div", { className: "t3ts-track" }, h("i", { style: { width: Math.max(2, (m.totalTokens / maxModelTok) * 100) + "%", background: col } })),
+              );
+            }),
+            models.length > 4 ? h("button", { type: "button", className: "t3ts-more", "data-toggle": "models", onClick: () => setShowAllModels((v) => !v) }, showAllModels ? "收起" : `展开其余 ${models.length - 4} 个模型`) : null,
+          ),
+        ) : null,
+        effectiveScope === "all" && subs.length > 0 ? h("div", { className: "t3ts-sec" },
+          h("div", { className: "t3ts-sec-h" }, h("span", null, "主对话与子代理"), h("span", null, `计算累计 ${t3tsFmtDur(timing.computeDurationMs)}`)),
+          h("div", { className: "t3ts-group", "data-section": "subagents" },
+            h("div", { className: "t3ts-grow" },
+              h("div", { className: "t3ts-grow-top" },
+                h("span", { className: "t3ts-sdot t3ts-sdot-main" }),
+                h("span", { className: "t3ts-mname" }, "主对话"),
+                h("span", { className: "t3ts-mmeta" }, `${data.main.turns.total}轮 · ${t3tsFmtDurShort(data.main.timing.activeDurationMs) || "—"}`),
+                h("span", { className: "t3ts-mc t3ts-mc-wide" }, t3tsFmtTok(mainRowTok) + (data.main.cost.totalUsd > 0 ? " · " + t3tsFmtUsd(data.main.cost.totalUsd) : "")),
+              ),
+              h("div", { className: "t3ts-track" }, h("i", { style: { width: Math.max(2, (mainRowTok / maxSubTok) * 100) + "%", background: "var(--ts-gem)" } })),
+            ),
+            visSubs.map((s) => {
+              const col = t3tsFamilyColor(t3tsFamily(s.driver, s.model));
+              return h("div", { key: s.threadId, className: "t3ts-grow", title: `${s.title} (${s.driver} / ${s.model})` },
+                h("div", { className: "t3ts-grow-top" },
+                  h("span", { className: "t3ts-sdot" + (s.status === "running" ? " t3ts-sdot-run" : s.status === "failed" ? " t3ts-sdot-err" : "") }),
+                  h("span", { className: "t3ts-mname" }, s.title),
+                  h("span", { className: "t3ts-mmeta" }, `${t3tsShortModel(s.model)} · ${t3tsFmtDurShort(s.durationMs) || "—"}`),
+                  h("span", { className: "t3ts-mc t3ts-mc-wide" }, t3tsFmtTok(s.totalTokens) + (s.costUsd > 0 ? " · " + t3tsFmtUsd(s.costUsd) : "")),
+                ),
+                h("div", { className: "t3ts-track" }, h("i", { style: { width: Math.max(2, (s.totalTokens / maxSubTok) * 100) + "%", background: col } })),
+              );
+            }),
+            subs.length > 4 ? h("button", { type: "button", className: "t3ts-more", "data-toggle": "subagents", onClick: () => setShowAllSubs((v) => !v) }, showAllSubs ? "收起" : `展开其余 ${subs.length - 4} 个子代理`) : null,
+          ),
+        ) : null,
+        timeline.length ? h("div", { className: "t3ts-sec" },
+          h("div", { className: "t3ts-sec-h" },
+            h("span", null, `每轮走势${truncatedTurns > 0 ? " (近" + timeline.length + "轮)" : ""}${peakVal > 0 ? " · 峰值 " + t3tsFmtTok(peakVal) : ""}`),
+            h("div", { className: "t3ts-seg" },
+              h("button", { type: "button", "aria-pressed": barMode === "total", onClick: () => setBarMode("total") }, "总量"),
+              h("button", { type: "button", "aria-pressed": barMode === "delta", onClick: () => setBarMode("delta") }, "新增+输出"),
+            ),
+          ),
+          h("div", { className: "t3ts-readout" },
+            selTurn ? [isPeakDefault ? h("strong", { key: "p" }, "峰值 · ") : null, fmtTurnLine(selTurn)] : "悬停查看每轮明细"),
+          h("div", { className: "t3ts-chart", role: "group", "aria-label": "每轮 Token 消耗柱状图" },
+            timeline.map((t, idx) => {
+              const v = metricVal(t);
+              const pct = t.usageStatus === "unavailable" ? 18 : Math.max(9, Math.round((v / maxBar) * 100));
+              const bc = t3tsFamilyColor(t3tsFamily(t.driver, t.model));
+              const cls = "t3ts-bar" + (t.isSubagent ? " t3ts-bar-sub" : "") + (t.usageStatus === "unavailable" ? " t3ts-bar-na" : "");
+              return h("button", {
+                key: t.threadId + ":" + t.index,
+                type: "button",
+                className: cls,
+                "data-sel": (hoverIdx === idx || (isPeakDefault && idx === peakIdx)) ? "yes" : "no",
+                style: t.usageStatus === "unavailable" ? { height: pct + "%" } : { height: pct + "%", "--bc": bc },
+                "aria-label": `${t.label} ${t.usageStatus === "unavailable" ? "未上报" : t3tsFmtTok(v)}`,
+                onMouseEnter: () => setHoverIdx(idx),
+                onFocus: () => setHoverIdx(idx),
+                onMouseLeave: () => setHoverIdx((cur) => (cur === idx ? null : cur)),
+                onClick: () => setHoverIdx(idx),
+              });
+            })),
+        ) : null,
+        h("div", { className: "t3ts-sec" },
+          h("div", { className: "t3ts-sec-h" }, h("span", null, "活动与影响")),
+          h("div", { className: "t3ts-act" },
+            actCells.map(([lbl, cnt]) => h("div", { key: lbl, className: "t3ts-pill" },
+              h("strong", null, String(cnt)),
+              h("span", null, lbl)))),
+        ),
+        cost.totalUsd > 0 || cost.hasUnpriced ? h("div", { className: "t3ts-note" },
+          "美元按本地价目表估算（含缓存折扣）"
+          + (cost.hasFallback ? "；* 为同类公开模型参考价" : "")
+          + (cost.unpricedTurns > 0 ? `；${cost.unpricedTurns} 轮未计价` : "")
+          + "。"
+        ) : null,
+      ),
+    );
+    return typeof createPortal === "function" ? createPortal(popNode, document.body) : popNode;
+  };
+
+  return h("div", { className: "t3ts-wrap", "data-thread-stats": "v2" },
+    h("style", null, T3TS_CSS),
+    nativeContext || null,
+    h("div", { className: "t3ts-inline" },
+      h("button", {
+        ref: trigRef,
+        type: "button",
+        className: "t3ts-trigger",
+        "aria-expanded": open,
+        "aria-haspopup": "dialog",
+        "aria-label": canOpen ? `打开对话信息明细，累计 ${t3tsFmtTok(sc.tokens.total)}` : "对话信息统计",
+        onClick: () => {
+          if (status === "error") {
+            setStatus("loading");
+            setRev((x) => x + 1);
+            return;
+          }
+          if (!canOpen) return;
+          setOpen((v) => !v);
+          if (!mockStats) setRev((x) => x + 1);
+        },
+      }, renderInlineContent())),
+    renderPopover(),
+  );
+}
+
+return {WorkspaceQuotaCard,LocalQuotaPanel,ThreadStatsBlock,useT3QuotaRuns};
+})(Q,_,s,I,t3HttpUrl);
+export{WorkspaceQuotaCard,ThreadStatsBlock,useT3QuotaRuns,

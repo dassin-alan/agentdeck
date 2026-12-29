@@ -1,0 +1,459 @@
+{
+  "settings": {
+    "result": "1bacf79971179b345492094b36adbd0ae28cd042264a6ce8a23330255001c61e",
+    "edits": [
+      [
+        75574,
+        75574,
+        "r11Policy:g(s),"
+      ],
+      [
+        86299,
+        86299,
+        "r11Policy:g(s),"
+      ]
+    ]
+  },
+  "server": {
+    "result": "0df75b4a724bc88e732de368f0badce7b9df50614d677148745a6471b7a7733b",
+    "edits": [
+      [
+        378854,
+        378854,
+        {
+          "file": "server-01.txt"
+        }
+      ],
+      [
+        385987,
+        385987,
+        "if(a)r10Refresh(n.sessionSetupResult,u);"
+      ],
+      [
+        1654717,
+        1654717,
+        {
+          "file": "server-03.txt"
+        }
+      ],
+      [
+        1655858,
+        1655864,
+        "p=>r6Wrap(e,t)(p"
+      ],
+      [
+        1732873,
+        1732873,
+        "r6Child=r6Worker(n?.thread),"
+      ],
+      [
+        1734180,
+        1734287,
+        "!r6Child&&t.length===0,canRunCrossProviderChildTask:!r6Child&&t.length===0,constraints:[...t]}}),features:{appOwnedSubagents:!r6Child"
+      ],
+      [
+        1734341,
+        1734342,
+        "r6Child"
+      ],
+      [
+        1734498,
+        1734498,
+        "if(e.thread&&r6Worker(yield*i.getThreadShell(e.thread.threadId).pipe(q(KB))))return yield*failure$2(\"capability_denied\",\"R6 Worker cannot dispatch another task.\");"
+      ],
+      [
+        2095862,
+        2095863,
+        {
+          "file": "server-09.txt"
+        }
+      ],
+      [
+        2096033,
+        2096033,
+        "T3ThreadStatsRoute,"
+      ]
+    ]
+  },
+  "main": {
+    "result": "59f8bcd85f2081b6ba86d7c92a97d9d0c2a0339ce0cc347b7eaee5cf324e26ff",
+    "edits": [
+      [
+        822760,
+        822760,
+        "&&!e.workTop"
+      ],
+      [
+        823809,
+        823809,
+        "e.workTop?(0,Q.jsx)(T3WorkSignal,{thread:S}):"
+      ],
+      [
+        826530,
+        826530,
+        "e.workTop?(0,Q.jsx)(T3WorkMeta,{name:e.projectDisplayName??e.project?.title,icon:Sn,agents:Bn}):"
+      ],
+      [
+        1001033,
+        1001033,
+        {
+          "file": "main-04.txt"
+        }
+      ],
+      [
+        1001282,
+        1001291,
+        "localWorkEnabled=Ce(u1e),localWorkGrouped=localWorkEnabled&&d!==null,m=localWorkEnabled"
+      ],
+      [
+        1001409,
+        1001428,
+        "nativeToggle=te(H_e,!1,sr),groupToggle=(0,Z.useState)(!0),[x,S]=localWorkGrouped?groupToggle:nativeToggle"
+      ],
+      [
+        1001678,
+        1001679,
+        "baseList"
+      ],
+      [
+        1001868,
+        1001868,
+        "j=localWorkGrouped?t3WorkPartition(baseList):baseList,"
+      ],
+      [
+        1002602,
+        1002606,
+        "baseWorking}=B,G=localWorkGrouped?(x?P:[]):baseWorking"
+      ],
+      [
+        1002916,
+        1002916,
+        "localWorkGrouped?[...G,...M,...ne.flatMap(o1e),...ee,...W]:"
+      ],
+      [
+        1003520,
+        1003520,
+        "localWorkGrouped,"
+      ],
+      [
+        1015207,
+        1015207,
+        "localWorkGrouped:t3grouped,"
+      ],
+      [
+        1016591,
+        1016591,
+        "t3grouped?MX:"
+      ],
+      [
+        1051300,
+        1051382,
+        "n===\"working\"&&t3grouped?\"folder-multiline\":o?`outline`:r?he?`folder-multiline`:`folder`:a?`card`:`slim`;return(0,Q.jsx)(F_e,{workTop:t3grouped&&n===\"working\","
+      ],
+      [
+        1053452,
+        1053468,
+        "if(t3grouped)a.unshift((0,Q.jsx)(T3WorkShelf,{threads:er,open:vr,toggle:yr,renderRow:t,host:yt,selected:an},\"t3ws\"));for(let e of Co)if(t3grouped&&(e.section===\"working\"||e.marker===\"working-header\"))continue;else "
+      ],
+      [
+        1056854,
+        1056867,
+        "(t3grouped||er.length===0)"
+      ],
+      [
+        1057119,
+        1057128,
+        "(t3grouped?0:er.length)"
+      ]
+    ]
+  },
+  "ChatView": {
+    "result": "c5ee5c028b15fec8c4da32c53283577196a42af0836bb2ba1286cf7831a83e68",
+    "edits": [
+      [
+        0,
+        0,
+        {
+          "file": "ChatView-01.txt"
+        }
+      ],
+      [
+        21397,
+        21397,
+        "WorkspaceQuotaCard,ThreadStatsBlock,useT3QuotaRuns,"
+      ],
+      [
+        68197,
+        68232,
+        "if(h?.r8&&v!==h.r8.from.model)return false;let C=h?.r8?h.r8.from.options??[]:Z9(p,v),w=e.modelSelection,T=h?.r8?C:"
+      ],
+      [
+        68643,
+        68643,
+        "if(h?.r8&&JSON.stringify(E.options??[])!==JSON.stringify(C))return false;return "
+      ],
+      [
+        68779,
+        68818,
+        "h?.r8||f(E),c||l(t),h?.focusComposer!==!1&&a(),h?.r8?true:void 0"
+      ],
+      [
+        450537,
+        450537,
+        {
+          "file": "ChatView-06.txt"
+        }
+      ],
+      [
+        452831,
+        452831,
+        "h===\"popover\"?(0,$.jsxs)($.Fragment,{children:[s(k),(0,$.jsx)(LocalQuotaDock,{env:n.environmentId,activeId:e.quotaId,r8Thread:n.threadId})]}):"
+      ],
+      [
+        453352,
+        453352,
+        "45]?.props?.children?.props?.activeId!==e.quotaId||t["
+      ],
+      [
+        453711,
+        453789,
+        "height:O,maxHeight:O,display:\"flex\",flexDirection:\"column\",gap:10,pointerEvents:\"none\"},\"data-density\":k,\"data-thread-details-panel\":`inline`,children:(0,$.jsx)(LocalQuotaStack,{card:te,height:O,env:n.environmentId,activeId:e.quotaId,r8Thread:n.threadId})"
+      ],
+      [
+        460789,
+        460789,
+        "localQuotaMark=(0,Z.useEffect)(()=>{if(r&&document.visibilityState===\"visible\")globalThis.__t3LocalQuotaLast=JSON.stringify([n,r])},[n,r]),"
+      ],
+      [
+        563520,
+        563520,
+        "quotaId:e.usage.providerInstanceId,"
+      ],
+      [
+        566662,
+        566725,
+        {
+          "file": "ChatView-12.txt"
+        }
+      ],
+      [
+        789629,
+        789629,
+        "if(e.target?.classList?.contains(\"t3p-input\"))return;"
+      ],
+      [
+        790287,
+        790302,
+        {
+          "file": "ChatView-14.txt"
+        }
+      ],
+      [
+        791031,
+        791062,
+        "T3PrismEffort,{control:e,traits:n,locked:s,scope:t3Scope"
+      ],
+      [
+        812689,
+        812689,
+        "M?.r8?(0,$.jsxs)($.Fragment,{children:[(0,$.jsx)(R8Control,{pick:M,selection:j,multi:!!k?.length,disabled:ye},M.r8.key),Ae]}):"
+      ],
+      [
+        1033789,
+        1033789,
+        "r11Update=wf(Xl.updateSettings,H),"
+      ],
+      [
+        1034366,
+        1034367,
+        ";useT3QuotaRuns(a,o,q?.runs,q?.subagents);let "
+      ],
+      [
+        1053126,
+        1053176,
+        "r106Items=s0(ul.length>0||q?.runs?.length&&!ui?.activeRunId?pe:null)?.projection?.turnItems,dl=ul.length>0?r106Items??lte:"
+      ],
+      [
+        1100120,
+        1100122,
+        {
+          "file": "ChatView-20.txt"
+        }
+      ]
+    ]
+  },
+  "ownerWindow": {
+    "result": "436cfacaa76b31308707e0f3d25d38208b96b8c336180999ff58f22247e53456",
+    "edits": [
+      [
+        772188,
+        772188,
+        "r11Policy:P(L),"
+      ],
+      [
+        782504,
+        782504,
+        "r11Policy:P(L),"
+      ]
+    ]
+  },
+  "usagePagePreferences": {
+    "result": "f0b0ddd14577e4f9ab947675f4faee938e0a2351ea46467a709d77060b5d574f",
+    "edits": [
+      [
+        0,
+        0,
+        {
+          "file": "usagePagePreferences-01.txt"
+        }
+      ],
+      [
+        545,
+        545,
+        ",Oy as t3HttpUrl"
+      ],
+      [
+        44102,
+        44116,
+        "[e.map(nn(r,y)),(0,$.jsx)(LocalQuotaPanel,{envs:n,now:r})]"
+      ],
+      [
+        47365,
+        47372,
+        {
+          "file": "usagePagePreferences-04.txt"
+        }
+      ]
+    ]
+  },
+  "runtimeLayer": {
+    "result": "a9acbc33d306e12e25f216920ec661c692a9ad6ac647d05c70f803e44dbcb716",
+    "edits": [
+      [
+        147271,
+        147290,
+        "r8err=I2(t,u.turnItems);if(/^codex(?:_|$)/.test(t.providerInstanceId)&&r8err?.class!==`transport_error`)return;let f=r8err"
+      ],
+      [
+        175873,
+        175873,
+        "process.env.AGENTDECK_CHECKPOINT_PROJECT&&process.getBuiltinModule(\"node:path\").isAbsolute(process.env.AGENTDECK_CHECKPOINT_PROJECT)&&process.getBuiltinModule(\"node:path\").relative(process.env.AGENTDECK_CHECKPOINT_PROJECT,String(u.cwd))===\"\"?\"30 seconds\":"
+      ],
+      [
+        612102,
+        612102,
+        {
+          "file": "runtimeLayer-03.txt"
+        }
+      ],
+      [
+        754369,
+        754633,
+        "commandId===\"r11-resume:\"+p.manualContinuationOfRunId){const full=yield*S.getThreadProjection(p.threadId),old=full.runs.find(x=>x.id===p.manualContinuationOfRunId),why=r11Guard(full,old)||(!r11Cut.has(old.id)?\"claim\":old.status===\"interrupted\"&&!r11SafeRequest(full,old)?\"stop\":\"\");if(why"
+      ],
+      [
+        754725,
+        754725,
+        {
+          "file": "runtimeLayer-05.txt"
+        }
+      ],
+      [
+        754900,
+        755375,
+        "&&t.id===p.usageLimitContinuationOfRunId&&u?.runId===t.id&&u?.autoResume&&u.requestId===p.usageLimitRecoveryRequestId&&r8Recovery(w,t"
+      ],
+      [
+        755480,
+        755647,
+        {
+          "file": "runtimeLayer-07.txt"
+        }
+      ],
+      [
+        755778,
+        755778,
+        {
+          "file": "runtimeLayer-08.txt"
+        }
+      ],
+      [
+        805892,
+        805892,
+        "if(m.manualContinuationOfRunId&&r11Cut.has(m.manualContinuationOfRunId)&&r112Duplicate(yield*S.getThreadProjection(t.parentThreadId),m,t))return yield*new OrchestratorDispatchError({commandId:t.commandId,commandType:t.type,cause:\"Reconcile original delegated task before redispatch\"});"
+      ],
+      [
+        935082,
+        935082,
+        {
+          "file": "runtimeLayer-10.txt"
+        }
+      ],
+      [
+        935614,
+        935631,
+        "{const w11=yield*S.getThreadProjection(t.threadId);for(const r of w11.runs)if(r11Cut.has(r.id))r111Stop(r.id);v=yield*Jr(t,p,m)}"
+      ],
+      [
+        964160,
+        964160,
+        "112Finalize:Pi,r"
+      ],
+      [
+        2099235,
+        2099235,
+        ",r8RecoveryNote(B)"
+      ],
+      [
+        2170738,
+        2170738,
+        {
+          "file": "runtimeLayer-14.txt"
+        }
+      ],
+      [
+        2184762,
+        2184762,
+        {
+          "file": "runtimeLayer-15.txt"
+        }
+      ]
+    ]
+  },
+  "McpToolExposure": {
+    "result": "6f3bf54b5592e7aa48f4bbbe4cbb32e260c8f5507605a8241e45ac5e30cad8b8",
+    "edits": [
+      [
+        11909,
+        11909,
+        {
+          "file": "McpToolExposure-01.txt"
+        }
+      ],
+      [
+        21073,
+        21152,
+        {
+          "file": "McpToolExposure-02.txt"
+        }
+      ]
+    ]
+  },
+  "CodexAdapter": {
+    "result": "4ef76aae91263006c32291db040db3152493ef696888a23fcf506dab93f77151",
+    "edits": [
+      [
+        38986,
+        39145,
+        {
+          "file": "CodexAdapter-01.txt"
+        }
+      ],
+      [
+        115909,
+        116077,
+        "TerminalFailureClass(e.error.codexErrorInfo,s),retryable:![401,403].includes(codexExhaustionHttpStatus(e.error.codexErrorInfo))"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+(t.usage.contextWindow||!t.draftId)?(0,$.jsx)(ThreadStatsBlock,{threadId:t.threadId,environmentId:t.environmentId,draftId:t.draftId,createPortal:oM.createPortal,contextKey:t.usage.contextWindow?String(t.usage.contextWindow.usedTokens)+":"+String(t.usage.contextWindow.updatedAt??""):"",nativeContext:t.usage.contextWindow?(0,$.jsx)(hF,{usage:t.usage.contextWindow}):null

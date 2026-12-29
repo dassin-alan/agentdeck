@@ -1,0 +1,19 @@
+{
+  "name": "agentdeck-workbench",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "description": "Unofficial task and execution tools for one T3 Code Windows build",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node manager/tests/timeline145.cjs && node --test tests/*.test.cjs",
+    "demo": "node demo/build.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "29.1.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

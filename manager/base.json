@@ -1,0 +1,176 @@
+{
+  "version": "0.1.18",
+  "sha256": "3697f07bf1ca9a472b25a7cb06ad0aece6e52272be7f0273555dcb5a0b5fd3ef",
+  "paths": {
+    "settings": "apps/server/dist/settings-BKXS4M28.mjs",
+    "server": "apps/server/dist/server.mjs",
+    "index": "apps/server/dist/client/index.html",
+    "bin": "apps/server/dist/bin.mjs",
+    "main": "apps/server/dist/client/assets/main-Bg2NIYRp.js",
+    "ChatView": "apps/server/dist/client/assets/ChatView-C7QGXF8Z.js",
+    "SettingsPanels": "apps/server/dist/client/assets/SettingsPanels-uGbboyGu.js",
+    "ownerWindow": "apps/server/dist/client/assets/ownerWindow-yERPV0Qm.js",
+    "usagePagePreferences": "apps/server/dist/client/assets/usagePagePreferences-CMY9CT-f.js",
+    "PierreEntryIcon": "apps/server/dist/client/assets/PierreEntryIcon-DWjsIoyw.js",
+    "ProviderModelPicker": "apps/server/dist/client/assets/ProviderModelPicker-CWMxNtgp.js",
+    "_chat.settings.about": "apps/server/dist/client/assets/_chat.settings.about-1Cg4vm2z.js",
+    "ownerWindow.css": "apps/server/dist/client/assets/ownerWindow-CWf0a_dJ.css",
+    "runtimeLayer": "apps/server/dist/runtimeLayer-JFlj00pm.mjs",
+    "McpToolExposure": "apps/server/dist/McpToolExposure-CoeqKM1v.mjs",
+    "CodexAdapter": "apps/server/dist/CodexAdapter-DdRHUcDl.mjs"
+  },
+  "unpacked": {
+    "apps/server/dist/client/assets/NotoSansJP-Regular.otf-BFGBpE-Y.zst": [
+      "d57a65d832e8d4a2b3e77109e99ce29c5f6a51c00b201c848bf5c30c9a999253",
+      "d57a65d832e8d4a2b3e77109e99ce29c5f6a51c00b201c848bf5c30c9a999253"
+    ],
+    "apps/server/dist/client/assets/NotoSansKR-Regular.otf-B4bm_6Jf.zst": [
+      "d402cd7d2b59d8059308c6b62ebbfcc88205f629c6ee471f05a33d9ef316bffb",
+      "d402cd7d2b59d8059308c6b62ebbfcc88205f629c6ee471f05a33d9ef316bffb"
+    ],
+    "apps/server/dist/client/assets/NotoSansSC-Regular.otf-AKXCAOvl.zst": [
+      "77d3e2ce92f605b1f2bce135f069ab841a2e534718ddf02f0831f3f2c685be73",
+      "77d3e2ce92f605b1f2bce135f069ab841a2e534718ddf02f0831f3f2c685be73"
+    ],
+    "apps/server/dist/client/assets/NotoSansTC-Regular.otf-BrOmUFSQ.zst": [
+      "ca029b7401b9f2c377d1f085f79ec5f3364cfc56e26691cc874f10bb5eb17bb6",
+      "ca029b7401b9f2c377d1f085f79ec5f3364cfc56e26691cc874f10bb5eb17bb6"
+    ],
+    "apps/server/dist/client/assets/NotoSerifSC-Regular.otf-B8IULcPZ.zst": [
+      "423fcbae39396201b9f1df57e77bc10756ce7764750327ec05f2e47bd02b9d8b",
+      "423fcbae39396201b9f1df57e77bc10756ce7764750327ec05f2e47bd02b9d8b"
+    ],
+    "apps/server/dist/client/assets/docx_edit_bg-DZb5vV5w.wasm": [
+      "26a4165b912a27265265fc7a0bf8c82373d79c12eecd8a26ed37b2e5682a2ebb",
+      "26a4165b912a27265265fc7a0bf8c82373d79c12eecd8a26ed37b2e5682a2ebb"
+    ],
+    "apps/server/dist/client/assets/docx_parse_bg-BSIvwoMJ.wasm": [
+      "375806d6a08cda22db1a61748def1ddacafad355f8600e80f7e31c9730a160bb",
+      "375806d6a08cda22db1a61748def1ddacafad355f8600e80f7e31c9730a160bb"
+    ],
+    "apps/server/dist/client/assets/iphone-duo-Cu4Xx1NH.glb": [
+      "a5bc9383d7d3ca33f740b6bc2f777cb7b3d88efc6332d4fc21ddf0d6010f0c1c",
+      "a5bc9383d7d3ca33f740b6bc2f777cb7b3d88efc6332d4fc21ddf0d6010f0c1c"
+    ],
+    "apps/server/dist/client/assets/pptx_wasm_bg-Dhi6ZPrJ.wasm": [
+      "d473582f61c59b3b93f2df4c0f143eca93f46df21ec903e3c2e5ffbceeb5d485",
+      "d473582f61c59b3b93f2df4c0f143eca93f46df21ec903e3c2e5ffbceeb5d485"
+    ],
+    "apps/server/dist/client/assets/xlsx_wasm_bg-Dny7yyQN.wasm": [
+      "7960130ee6539c533916c7d931a65975f1388e442d7c76d37b37ea34cd64f547",
+      "7960130ee6539c533916c7d931a65975f1388e442d7c76d37b37ea34cd64f547"
+    ],
+    "apps/server/dist/client/assets/xlsx_wasm_lean_bg-B_2Mlb_2.wasm": [
+      "a0d381d98456d967aceeb299c1856486ce64fa2d6b107bbaf0bddb1f4d0ebbc3",
+      "a0d381d98456d967aceeb299c1856486ce64fa2d6b107bbaf0bddb1f4d0ebbc3"
+    ],
+    "node_modules/@ff-labs/fff-bin-win32-x64/fff_c.dll": [
+      "549bc236d5b104c4364bd8bdd46a4abc8c0aa7e6409ed287263bbc42f94c56c8",
+      "a57dffe500d3a10abc57e5df82af40ec888e468aef0827f7d961b03b7e124782"
+    ],
+    "node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node": [
+      "44f208587238fab352e63714c40bbb691c6fc1cf906af9f244eebf9690f56dd3",
+      "86cf54148d4c1fca69a9772f07b41ef24425a9b31eed4c41726e5edfe4b91b1c"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-base.dll": [
+      "1b654f23ed4e0a931966564eae842cbc592baa99ff186abf3c1f79faa472ba9c",
+      "68f4ef5cbfa141f56383a92b15287c65acd1874bc748640c3c17f34875fc3aa0"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-alderlake.dll": [
+      "7f403f19221aec401ac729d56b92a2e81ed349dc5cd85e155dd07b1fe5f7f269",
+      "a1e17c78b76d7f236893c127a4e00b30b4deef7fdf86f23bdbd07a478ae97d46"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-cannonlake.dll": [
+      "9213efa90456d00d7b638a19809ced43f1a0b3e2de76170a7483336e925e18d5",
+      "f60875ce5f6f5f301f881a4b2de71958e6e429661c931c57fc2b9b2c0ce6b208"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-cascadelake.dll": [
+      "fe92aafc4d3070afcb7e3880fafa746e8e2bbd309daddf27ae35e379b3feefc1",
+      "2638abdeae761f0856c7f4bfc0f3f877d9e2d480575bc76d0644240fe7437dc7"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-haswell.dll": [
+      "45b56ae5547a86bb27ac4298fae6cb1a9444be6975fe99198192636b0ecd201e",
+      "d3f39c648b27cf7585f6ba4bdcbf5723f460d5b202e94b1d5c35ec98d5330ac6"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-icelake.dll": [
+      "1c085e030e136b525521b595f98219a2704f9e93526b67de673016e2d40ae3ba",
+      "425a7f457ccf5b69bc91cc44e42988487f572f3e26e87da6bd50cc038515a502"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-sandybridge.dll": [
+      "5e9f9f9245db70a63aaf5fdfa7459ea66d46f7bb23083b871484e2fcdbe15858",
+      "f22962217cde64148b36e6bc3c5176ce95c45c92dce91ae0595ef204aade50e4"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-skylakex.dll": [
+      "f3742dd33d3546df7d54bf19202190dbf38d8269646bc0e840d7b655f5781cf8",
+      "7f9b49c8f145a4f65a277dad33441b85d6f31bb2413693aa8e0a5d04c37f9cf1"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-sse42.dll": [
+      "db4ff45b3fd9fa8b8f371760cdb98aed53a3141c77e7b53b1938239979061a81",
+      "489ccfda72d4b04f86f725977bd3005cd50d3fff36bf0051ee75a65e980a0e14"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-cpu-x64.dll": [
+      "c636957d6b10291e8af897e33328534d5ae39fef4abbf5629da22143aa8de3eb",
+      "e65e393ea5dd3407b306096e841e16a9264cb610d4d9e29bbd3a0e4ed279dbd7"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml-vulkan.dll": [
+      "fa8b8b13655cca70476c1792ad749aee3e2a60d2b376dea1c9979b2beeeefca2",
+      "dcd208e353ec38004bfcc9bb86710ac4bc2e46cefcc349eba0b96e491334006c"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/ggml.dll": [
+      "c2e0953c4ec01f71a0dfb991382d8c2d240a63ade24ec390d36dfb3319fe495a",
+      "d4db719a7de53cb0d88cc21c8aa3783999089133a108b35fa6e84a4bab87a73c"
+    ],
+    "node_modules/@transcribe-cpp/win32-x64-cpu-vulkan/transcribe.dll": [
+      "5b6e946a852b995b1e2454c105bc418a5af30628e203d83e57ab4e6a55b852e7",
+      "8862a39a61b41b3d4ac2e61b7ea5fff9eebe6a4de15fb34ee28ff69f93c21922"
+    ],
+    "node_modules/@yuuang/ffi-rs-win32-ia32-msvc/ffi-rs.win32-ia32-msvc.node": [
+      "86aba53b5636ab4e84b23201d429deac03bca74432d19fc2bd920f908cf9ded5",
+      "5dbdaa9cc0d435fcb7b27ad5b975197e51791bea14a82d2e49da0d8be2fe710a"
+    ],
+    "node_modules/@yuuang/ffi-rs-win32-x64-msvc/ffi-rs.win32-x64-msvc.node": [
+      "2cb551f9b5745e7a36c67806562e5b6d0d74513a3c91eafa7a654d69b461aaaf",
+      "fc0d7b12894a2dd3b4eb7cc105308a9e6457146e74578114dcb4d2ed725e8769"
+    ],
+    "node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe": [
+      "7f68c840226505004215c0b82d4e502c24b5bc3f4b93c4baaaa19bd679c0def8",
+      "55f2970c134b75148608646039e01b3afad600e42a62d0fc23c681fac9fba80d"
+    ],
+    "node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll": [
+      "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff",
+      "522a52319aee712f9f1f25dc1b1374231c93df1025cde7ff81053f0a7bd27745"
+    ],
+    "node_modules/node-pty/prebuilds/win32-x64/conpty.node": [
+      "ec2fd8545c30e051ee3fa17d26127f7e615919814879c7f746cf4c80845226e0",
+      "aae561b729e1af5e424cfc919d12a3bc2658930b5fa09a6bcef74e33b9382f75"
+    ],
+    "node_modules/node-pty/prebuilds/win32-x64/conpty_console_list.node": [
+      "d46800643f90fc56b9fd67398f04a04a871521de0e825211c8382d187859d3ed",
+      "c0630b432ad628b29b12cdbc7c4a3fd94851048e226014d48e87a364b2bc733e"
+    ],
+    "node_modules/node-pty/third_party/conpty/1.25.260303002/win10-x64/OpenConsole.exe": [
+      "7f68c840226505004215c0b82d4e502c24b5bc3f4b93c4baaaa19bd679c0def8",
+      "1b8595fe20e1bf2bcd21debb10926f1a23b09bd241a646db4d0327a8b8ad53aa"
+    ],
+    "node_modules/node-pty/third_party/conpty/1.25.260303002/win10-x64/conpty.dll": [
+      "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff",
+      "797a7791b55c3c77fad9cc78baa77728a92bfb0f975d8add618df261d47a38e8"
+    ],
+    "node_modules/onnxruntime-node/bin/napi-v6/win32/x64/DirectML.dll": [
+      "d16be72fa002dd610cca93e376f0ef44865dfce43de4b7bf9738af22534f7a9d",
+      "c2f5be2982ce6887838b0ad7ca5ddfd55ee7dbff93d254da9ea1771e3e017942"
+    ],
+    "node_modules/onnxruntime-node/bin/napi-v6/win32/x64/dxcompiler.dll": [
+      "430eed027979399769a325b60319aca4e4afa4daebe475d3c763dcf2a0190a72",
+      "2e059df9392e79e1c44ad3b45d07d4793a4cb64dee93ab27ee78fe3ca5db0870"
+    ],
+    "node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll": [
+      "beb6e1edba0e74c132453fe4df113da2ea2b99ef8ea7dfc25696a872efd11c45",
+      "f778b6ee70e7eb8722d487c5508791e7759ffb4d7bcdf6974f1e0db4512120c5"
+    ],
+    "node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node": [
+      "8d9f996ff7dcc60c4899aa87aa7abe07d806f9c314882f44a001d0fd8a23d16f",
+      "65d01ddb59b04df483d90a6e948f404c2a5a17fd3e5f5aa827942d4d83394ce0"
+    ]
+  }
+}

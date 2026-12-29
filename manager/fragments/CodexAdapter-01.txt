@@ -1,0 +1,8 @@
+r8Failure(code,status){
+ if(status===401||status===403)return "provider_error"
+ if(code==="usageLimitExceeded")return "usage_limit"
+ if(status===429||code==="rateLimitExceeded")return "provider_error"
+ if([408,502,503,504].includes(status)||status==null&&/^(responseStreamDisconnected|responseStreamConnectionFailed|httpConnectionFailed)$/.test(code))return "transport_error"
+ return null
+}
+function codexUsageLimitError(e,t){return r8Failure(e,codexExhaustionHttpStatus(t))==="usage_limit"}function codexTerminalFailureClass(e,t){const r8=r8Failure(t,codexExhaustionHttpStatus(e));if(r8)return r8;
