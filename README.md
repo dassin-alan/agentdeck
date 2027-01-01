@@ -12,6 +12,12 @@ A parent task can finish while a child result is still waiting to be accepted. A
 
 *An interactive example with synthetic tasks, rendered by a small standalone viewer using the extension’s timeline engine. The installed workbench has its own Chinese interface.*
 
+## A worker finished. Was the report accepted?
+
+Run `python -B runtime/replay.py ../ledger-demo` with Python 3.10+ and open the generated index.html. Rewind the ledger to compare expiry, retry, delivery and acceptance. [How the scheduler works](docs/runtime.md) · [Python implementation](runtime/ledger.py)
+
+This offline simulation uses SQLite and synthetic workers. It runs independently of the Windows extension and leaves the installed app untouched.
+
 ## Try it offline
 
 With Node.js 24 in the repository root, run
