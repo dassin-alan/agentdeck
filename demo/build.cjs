@@ -6,7 +6,11 @@ function page() {
   const engine = ["shelf", "tree", "timeline145"].map(name => "../manager/core/" + name + ".js");
   const code = [...engine, "fixture.js", "viewer.js"].map(read).join("\n");
   if (/<\/script/i.test(code)) throw Error("Unexpected closing tag in sources");
-  return read("index.html").replace("/* style */", () => read("style.css"))
+  const upstream = read("../THIRD_PARTY_NOTICES.md").split("\n---\n")[1];
+  if (!upstream?.includes("Copyright (c) 2026 T3 Tools Inc.")) throw Error("Missing upstream notice");
+  const licenses = [read("../LICENSE"), upstream].map(text => text.trim()).join("\n\n")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  return read("index.html").replace("<!-- licenses -->", () => licenses).replace("/* style */", () => read("style.css"))
     .replace("/* scripts */", () => code);
 }
 

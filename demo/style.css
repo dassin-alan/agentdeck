@@ -66,3 +66,10 @@ footer span { font-weight: 400; color: #5a6d65 }
   footer { align-items: baseline; font-size: 13px }
 }
 @media(max-width:355px) { .tag { display:none } }
+
+aside { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 16px 0 }
+aside div { flex: 1 1 280px }
+aside p, details { font-size: 14px; color: #50625c }
+summary { cursor: pointer; width: fit-content }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
+button:disabled { opacity: .55; cursor: not-allowed }

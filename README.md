@@ -1,5 +1,7 @@
 # AgentDeck
 
+[Live replay](https://dassin-alan.github.io/agentdeck/) · [Download standalone HTML](https://github.com/dassin-alan/agentdeck/releases/download/v0.1.1/agentdeck-0.1.1.html) · [Compatibility and FAQ](docs/compatibility.md) · [Build checks](https://github.com/dassin-alan/agentdeck/actions/workflows/verify.yml)
+
 [简体中文](README.zh-CN.md) · [10-second replay](docs/replay.mp4) · [Windows setup](docs/windows.md) · [How it works](docs/architecture.md)
 
 **Unofficial extensions for T3 Code.** This independent project has no affiliation with, endorsement from or maintenance by T3 Tools, Inc.
@@ -24,11 +26,13 @@ Open `dist/index.html` directly. The single file works offline, without installi
 2. Slide back to 10. The review overlaps 50 seconds of other work. Coverage falls to 80 seconds while total work stays at 130.
 3. Select **Accept report**. The receipt count changes from 2/3 to 3/3. Execution time stays the same.
 
+4. Undo acceptance, simulate a disconnect and check delivery. The same pending report returns without rerunning work. Download the HTML above to try this without Node.js.
+
 These durations are example inputs. They do not measure a model’s speed.
 
 ## Build the Windows extensions
 
-**Compatibility is deliberately narrow.** Version 0.1.0 targets one unmodified Windows build of T3 Code 0.1.18 and its matching Electron executable. Both are supplied locally by you. Read the [compatibility checks and reversible setup](docs/windows.md) before building. Keep your existing app and its data separate. If you use another version, you can still run the offline viewer.
+**Compatibility is deliberately narrow.** Version 0.1.1 targets one unmodified Windows build of T3 Code 0.1.18 and its matching Electron executable. Both are supplied locally by you. Read the [compatibility checks and reversible setup](docs/windows.md) before building. Keep your existing app and its data separate. If you use another version, you can still run the offline viewer.
 
 The builder creates a separate server folder. The checkout contains source, edit instructions and tests. No host installation, account configuration, service registration or historical backup is required in the repository. The launcher restricts its child to a separate home and loopback address. Its reduced environment may leave external providers unavailable.
 
@@ -51,6 +55,7 @@ npm ci --ignore-scripts
 python -m unittest discover -s tests -v
 npm test
 npm run demo
+node demo/verify.cjs
 python tools/check_public.py
 ```
 
