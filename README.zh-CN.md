@@ -1,5 +1,7 @@
 # AgentDeck
 
+[在线体验](https://dassin-alan.github.io/agentdeck/#zh) · [下载单文件 HTML](https://github.com/dassin-alan/agentdeck/releases/download/v0.1.1/agentdeck-0.1.1.html) · [兼容性与常见问题](docs/compatibility.md) · [构建与校验](https://github.com/dassin-alan/agentdeck/actions/workflows/verify.yml)
+
 [English](README.md) · [10 秒演示](docs/replay.mp4) · [Windows 安装与恢复](docs/windows.md) · [实现说明](docs/architecture.md)
 
 **适用于 T3 Code 的非官方扩展。** 本项目独立维护，与 T3 Tools, Inc. 无隶属、背书或维护关系。
@@ -24,11 +26,13 @@ node demo/build.cjs
 2. 把开始时间调回 10 秒。此时有 50 秒重叠，执行覆盖变为 80 秒，累计工时仍为 130 秒。
 3. 点击「签收报告」。签收数从 2/3 变为 3/3，执行用时保持不变。
 
+4. 撤销签收，模拟断线并核对送达记录。待签收的报告会重新出现，不会重复执行任务。可下载上方 HTML 直接体验，无需 Node.js。
+
 这些时长是演示输入，不能用于评价模型速度。
 
 ## 本地构建
 
-**0.1.0 只适配一个特定的 Windows 版 T3 Code 0.1.18 原始构建。** 需要自行提供原版文件和配套的 Electron 程序。请先读[兼容条件和操作步骤](docs/windows.md)。其他版本仍可使用上面的离线演示。
+**0.1.1 只适配一个特定的 Windows 版 T3 Code 0.1.18 原始构建。** 需要自行提供原版文件和配套的 Electron 程序。请先读[兼容条件和操作步骤](docs/windows.md)。其他版本仍可使用上面的离线演示。
 
 安装器只在新目录生成独立服务。仓库不附带宿主程序、真实账号配置、历史备份或会话数据。启动器把子进程的资料目录与现有应用分开，只监听本机回环地址。为避免继承登录环境，部分外部提供商工具可能不可用。
 
@@ -49,6 +53,7 @@ npm ci --ignore-scripts
 python -m unittest discover -s tests -v
 npm test
 npm run demo
+node demo/verify.cjs
 python tools/check_public.py
 ```
 

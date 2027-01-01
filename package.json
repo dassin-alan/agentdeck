@@ -2,7 +2,7 @@
   "name": "agentdeck-workbench",
   "private": true,
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unofficial task and execution tools for one T3 Code Windows build",
   "engines": {
     "node": ">=24"

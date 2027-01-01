@@ -26,4 +26,5 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run demo
+      - run: node demo/verify.cjs
       - run: git diff --exit-code
