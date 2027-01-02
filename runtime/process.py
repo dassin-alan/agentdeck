@@ -123,7 +123,8 @@ def scenario(folder, case):
                 rejected(lambda: db.accept("x", value, now + 3))
         snapshot = db.snapshot()
         require(snapshot["tasks"][0]["state"] == expected, "state mismatch")
-        return dict(snapshot, case=CASES[case-1], verified=True)
+        return dict(snapshot, case=CASES[case-1], verified=True, expected=expected,
+                    initial=[e for e in snapshot["events"] if e["attempt"] == 0 and e["tick"] == 0])
     finally:
         db.close()
 

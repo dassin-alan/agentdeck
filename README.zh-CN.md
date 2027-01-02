@@ -68,3 +68,7 @@ python tools/check_public.py
 [自动检查](.github/workflows/verify.yml)在 Windows 和 Linux 使用临时文件、合成任务、真实 Node 子进程和内存 DOM。[宿主验证](docs/windows.md#verify-the-bundle)另需匹配的原版文件。以上检查不证明真实账号切换、计费、模型执行或桌面交互已经验收。
 
 [安全说明](SECURITY.md) · [版本记录](CHANGELOG.md) · [MIT 许可](LICENSE) · [上游声明](THIRD_PARTY_NOTICES.md)
+
+## 回放故障
+
+运行 `python -m runtime.process ../fault-lab`，打开生成的 index.html，可逐步查看十五种故障、依赖等待、执行区间与签收状态。支持导入本地分析流程的一份 events.json。忙碌比例按已出现的执行端计算，最长路径累计尝试耗时。导入只预览记录，不能代替产物核验。
