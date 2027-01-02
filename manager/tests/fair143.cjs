@@ -5,24 +5,13 @@ const dom=new JSDOM('<body><ul id="shelf"></ul><div id="board"></div></body>',{u
 for(const k of ['window','document','localStorage','HTMLElement','Event','CustomEvent','KeyboardEvent'])global[k]=dom.window[k]
 const R=require('react'),T6=require('react-dom'),{createRoot}=require('react-dom/client'),{flushSync}=T6,h=R.createElement
 
-// Load from evidence/main-*.mjs when run from manager/tests (cwd has evidence/), or fall back to local core files.
-const mainFile=fs.existsSync('evidence')&&fs.readdirSync('evidence').find(f=>/^main-.+\.mjs$/.test(f))
+// Always test the checkout, independent of the working directory or host bundles.
 function readCore(name){
- for(const dir of [__dirname,path.join(__dirname,'../core'),path.join(__dirname,'../../manager/core')]){
-  const p=path.join(dir,name+'.js')
-  if(fs.existsSync(p))return fs.readFileSync(p,'utf8')
- }
- throw new Error('Missing core file: '+name+'.js')
+ return fs.readFileSync(path.join(__dirname,'../core',name+'.js'),'utf8')
 }
-let code
-if(mainFile){
- const main=fs.readFileSync(path.join('evidence',mainFile),'utf8')
- const a=main.indexOf('/* R12 ·'),b=main.indexOf('function J_e(e){',a)
- assert(a>=0&&b>a,'main bundle missing R12..J_e slice')
- code=main.slice(a,b)
-}else{
- code=['shelf','tree','view','preview','tasks'].map(readCore).join('\n')+'\nconst t3WorkCSS="",r14CSS="",r14HasTree=true;\n'
-}
+const taskModules=require('../core/task-modules.json')
+const code=['shelf','tree','view','preview',...taskModules].map(readCore).join('\n')+
+ '\nconst t3WorkCSS="",r14CSS="",r14HasTree=true;\n'
 
 const LX=t=>t.environmentId+':'+t.id
 const ma=(environmentId,threadId)=>({environmentId,threadId})
@@ -166,10 +155,13 @@ test('[subagent 02] regular concurrency never exceeds 4 across 12 waiting thread
   m.set({list:{pinnedThreads:[],activeThreads:items,snoozedThreads:[],settledThreads:[]},route:null})
   const seen=new Set()
   m.render()
+  // Sample every committed turn, including those between two timer callbacks.
   for(let step=0;step<5;step++){
-   assert(m.model.probes.length<=4,'concurrency must never exceed 4')
-   for(const p of m.model.probes)seen.add(p.t.id)
-   await sleep(30)
+   for(let i=0;i<100&&!m.turns.has(step);i++)await sleep(10)
+   const ids=m.turns.get(step)
+   assert(ids,'missing committed turn '+step)
+   assert(ids.length<=4,'concurrency must never exceed 4')
+   for(const id of ids)seen.add(id)
   }
   assert.equal(seen.size,12,'all 12 waiting threads must be probed')
  }finally{m.unmount()}
@@ -196,11 +188,14 @@ test('[subagent 04] current route priority stays within concurrency bound and re
   m.set({list:{pinnedThreads:[],activeThreads:items,snoozedThreads:[],settledThreads:[]},route:LX(items[6])})
   const seen=new Set()
   m.render()
+  // Sample every committed turn, including those between two timer callbacks.
   for(let step=0;step<4;step++){
-   assert(m.model.probes.length<=4)
-   assert(m.model.probes.some(p=>p.t.id==='p6'),'route p6 retains priority')
-   for(const p of m.model.probes)seen.add(p.t.id)
-   await sleep(35)
+   for(let i=0;i<100&&!m.turns.has(step);i++)await sleep(10)
+   const ids=m.turns.get(step)
+   assert(ids,'missing committed turn '+step)
+   assert(ids.length<=4,'concurrency must never exceed 4')
+   assert(ids.includes('p6'),'route p6 retains priority')
+   for(const id of ids)seen.add(id)
   }
   assert.equal(seen.size,7,'all non-route threads p0..p5 must still rotate fairly')
  }finally{m.unmount()}

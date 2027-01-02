@@ -1,0 +1,486 @@
+{
+  "python": "3.13.13",
+  "os": "Windows",
+  "runs": [
+    {
+      "tasks": 100,
+      "slots": 2,
+      "policy": "fifo",
+      "started": 1,
+      "idle": 1,
+      "elapsed_ms": 0.081
+    },
+    {
+      "tasks": 100,
+      "slots": 2,
+      "policy": "greedy",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.029
+    },
+    {
+      "tasks": 100,
+      "slots": 2,
+      "policy": "maximum",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.025
+    },
+    {
+      "tasks": 100,
+      "slots": 2,
+      "policy": "weighted",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.046
+    },
+    {
+      "tasks": 100,
+      "slots": 4,
+      "policy": "fifo",
+      "started": 3,
+      "idle": 1,
+      "elapsed_ms": 0.033
+    },
+    {
+      "tasks": 100,
+      "slots": 4,
+      "policy": "greedy",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.028
+    },
+    {
+      "tasks": 100,
+      "slots": 4,
+      "policy": "maximum",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.035
+    },
+    {
+      "tasks": 100,
+      "slots": 4,
+      "policy": "weighted",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.042
+    },
+    {
+      "tasks": 100,
+      "slots": 8,
+      "policy": "fifo",
+      "started": 7,
+      "idle": 1,
+      "elapsed_ms": 0.049
+    },
+    {
+      "tasks": 100,
+      "slots": 8,
+      "policy": "greedy",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.046
+    },
+    {
+      "tasks": 100,
+      "slots": 8,
+      "policy": "maximum",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.044
+    },
+    {
+      "tasks": 100,
+      "slots": 8,
+      "policy": "weighted",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.056
+    },
+    {
+      "tasks": 100,
+      "slots": 16,
+      "policy": "fifo",
+      "started": 15,
+      "idle": 1,
+      "elapsed_ms": 0.083
+    },
+    {
+      "tasks": 100,
+      "slots": 16,
+      "policy": "greedy",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.077
+    },
+    {
+      "tasks": 100,
+      "slots": 16,
+      "policy": "maximum",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.078
+    },
+    {
+      "tasks": 100,
+      "slots": 16,
+      "policy": "weighted",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.094
+    },
+    {
+      "tasks": 100,
+      "slots": 32,
+      "policy": "fifo",
+      "started": 31,
+      "idle": 1,
+      "elapsed_ms": 0.193
+    },
+    {
+      "tasks": 100,
+      "slots": 32,
+      "policy": "greedy",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 0.154
+    },
+    {
+      "tasks": 100,
+      "slots": 32,
+      "policy": "maximum",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 0.158
+    },
+    {
+      "tasks": 100,
+      "slots": 32,
+      "policy": "weighted",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 0.171
+    },
+    {
+      "tasks": 1000,
+      "slots": 2,
+      "policy": "fifo",
+      "started": 1,
+      "idle": 1,
+      "elapsed_ms": 0.322
+    },
+    {
+      "tasks": 1000,
+      "slots": 2,
+      "policy": "greedy",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.213
+    },
+    {
+      "tasks": 1000,
+      "slots": 2,
+      "policy": "maximum",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.196
+    },
+    {
+      "tasks": 1000,
+      "slots": 2,
+      "policy": "weighted",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 0.3
+    },
+    {
+      "tasks": 1000,
+      "slots": 4,
+      "policy": "fifo",
+      "started": 3,
+      "idle": 1,
+      "elapsed_ms": 0.32
+    },
+    {
+      "tasks": 1000,
+      "slots": 4,
+      "policy": "greedy",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.262
+    },
+    {
+      "tasks": 1000,
+      "slots": 4,
+      "policy": "maximum",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.246
+    },
+    {
+      "tasks": 1000,
+      "slots": 4,
+      "policy": "weighted",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 0.367
+    },
+    {
+      "tasks": 1000,
+      "slots": 8,
+      "policy": "fifo",
+      "started": 7,
+      "idle": 1,
+      "elapsed_ms": 0.458
+    },
+    {
+      "tasks": 1000,
+      "slots": 8,
+      "policy": "greedy",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.414
+    },
+    {
+      "tasks": 1000,
+      "slots": 8,
+      "policy": "maximum",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.416
+    },
+    {
+      "tasks": 1000,
+      "slots": 8,
+      "policy": "weighted",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 0.554
+    },
+    {
+      "tasks": 1000,
+      "slots": 16,
+      "policy": "fifo",
+      "started": 15,
+      "idle": 1,
+      "elapsed_ms": 0.748
+    },
+    {
+      "tasks": 1000,
+      "slots": 16,
+      "policy": "greedy",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.683
+    },
+    {
+      "tasks": 1000,
+      "slots": 16,
+      "policy": "maximum",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.641
+    },
+    {
+      "tasks": 1000,
+      "slots": 16,
+      "policy": "weighted",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 0.802
+    },
+    {
+      "tasks": 1000,
+      "slots": 32,
+      "policy": "fifo",
+      "started": 31,
+      "idle": 1,
+      "elapsed_ms": 1.286
+    },
+    {
+      "tasks": 1000,
+      "slots": 32,
+      "policy": "greedy",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 1.228
+    },
+    {
+      "tasks": 1000,
+      "slots": 32,
+      "policy": "maximum",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 1.228
+    },
+    {
+      "tasks": 1000,
+      "slots": 32,
+      "policy": "weighted",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 1.313
+    },
+    {
+      "tasks": 10000,
+      "slots": 2,
+      "policy": "fifo",
+      "started": 1,
+      "idle": 1,
+      "elapsed_ms": 3.066
+    },
+    {
+      "tasks": 10000,
+      "slots": 2,
+      "policy": "greedy",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 2.542
+    },
+    {
+      "tasks": 10000,
+      "slots": 2,
+      "policy": "maximum",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 2.882
+    },
+    {
+      "tasks": 10000,
+      "slots": 2,
+      "policy": "weighted",
+      "started": 2,
+      "idle": 0,
+      "elapsed_ms": 6.043
+    },
+    {
+      "tasks": 10000,
+      "slots": 4,
+      "policy": "fifo",
+      "started": 3,
+      "idle": 1,
+      "elapsed_ms": 6.24
+    },
+    {
+      "tasks": 10000,
+      "slots": 4,
+      "policy": "greedy",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 6.341
+    },
+    {
+      "tasks": 10000,
+      "slots": 4,
+      "policy": "maximum",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 4.401
+    },
+    {
+      "tasks": 10000,
+      "slots": 4,
+      "policy": "weighted",
+      "started": 4,
+      "idle": 0,
+      "elapsed_ms": 6.404
+    },
+    {
+      "tasks": 10000,
+      "slots": 8,
+      "policy": "fifo",
+      "started": 7,
+      "idle": 1,
+      "elapsed_ms": 13.932
+    },
+    {
+      "tasks": 10000,
+      "slots": 8,
+      "policy": "greedy",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 18.21
+    },
+    {
+      "tasks": 10000,
+      "slots": 8,
+      "policy": "maximum",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 13.407
+    },
+    {
+      "tasks": 10000,
+      "slots": 8,
+      "policy": "weighted",
+      "started": 8,
+      "idle": 0,
+      "elapsed_ms": 16.055
+    },
+    {
+      "tasks": 10000,
+      "slots": 16,
+      "policy": "fifo",
+      "started": 15,
+      "idle": 1,
+      "elapsed_ms": 14.271
+    },
+    {
+      "tasks": 10000,
+      "slots": 16,
+      "policy": "greedy",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 20.423
+    },
+    {
+      "tasks": 10000,
+      "slots": 16,
+      "policy": "maximum",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 14.533
+    },
+    {
+      "tasks": 10000,
+      "slots": 16,
+      "policy": "weighted",
+      "started": 16,
+      "idle": 0,
+      "elapsed_ms": 15.651
+    },
+    {
+      "tasks": 10000,
+      "slots": 32,
+      "policy": "fifo",
+      "started": 31,
+      "idle": 1,
+      "elapsed_ms": 26.65
+    },
+    {
+      "tasks": 10000,
+      "slots": 32,
+      "policy": "greedy",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 22.651
+    },
+    {
+      "tasks": 10000,
+      "slots": 32,
+      "policy": "maximum",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 27.731
+    },
+    {
+      "tasks": 10000,
+      "slots": 32,
+      "policy": "weighted",
+      "started": 32,
+      "idle": 0,
+      "elapsed_ms": 46.009
+    }
+  ]
+}

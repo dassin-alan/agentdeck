@@ -13,6 +13,12 @@ test('offline ledger viewer rewinds a completed handoff',()=>{
     try {
       const d=dom.window.document
       assert.match(d.querySelector('tbody').textContent,/delivered/)
+      const policy=d.querySelector('#policy select')
+      policy.value='greedy';policy.onchange()
+      assert.match(d.querySelector('#policy p').textContent,/1 of 2/)
+      policy.value='weighted';policy.onchange()
+      assert.match(d.querySelector('#policy p').textContent,/2 of 2/)
+      assert.ok(d.querySelectorAll('#lanes i').length>=2)
       const slider=d.querySelector('input')
       slider.value=1
       slider.oninput()

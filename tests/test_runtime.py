@@ -16,6 +16,12 @@ class Dispatch(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.worker = Worker("alpha", ("read",))
 
+    def test_reserve_specialist(self):
+        self.db.submit("study", "read", 0)
+        self.db.submit("review", "review", 0)
+        tickets = self.db.dispatch([Worker("a", ("read", "review")), Worker("b", ("read",))], 0)
+        self.assertEqual({t["id"]: t["worker"] for t in tickets}, {"study": "b", "review": "a"})
+
     def test_idempotence_and_contract(self):
         self.assertTrue(self.db.submit("one", "read", 0))
         self.assertFalse(self.db.submit("one", "read", 0))

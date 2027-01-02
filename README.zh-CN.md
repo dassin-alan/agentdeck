@@ -1,5 +1,7 @@
 # AgentDeck
 
+[运行 15 组故障实验与六仓库本地流程](docs/lab.md)。离线面板支持逐事件回放与调度策略对比。
+
 [在线体验](https://dassin-alan.github.io/agentdeck/#zh) · [下载单文件 HTML](https://github.com/dassin-alan/agentdeck/releases/download/v0.1.1/agentdeck-0.1.1.html) · [兼容性与常见问题](docs/compatibility.md) · [构建与校验](https://github.com/dassin-alan/agentdeck/actions/workflows/verify.yml)
 
 [English](README.md) · [10 秒演示](docs/replay.mp4) · [Windows 安装与恢复](docs/windows.md) · [实现说明](docs/architecture.md)
