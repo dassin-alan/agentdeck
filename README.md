@@ -70,3 +70,9 @@ python tools/check_public.py
 [CI](.github/workflows/verify.yml) runs the offline checks on Windows and Linux. The [separate host checks](docs/windows.md#verify-the-bundle) require your matching local files. Neither suite validates live account switching, billing, or real model execution.
 
 [Security](SECURITY.md) · [Change log](CHANGELOG.md) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Replay the recovery experiments
+
+Run `python -m runtime.process ../fault-lab` with Python and Node available. Open the new index.html and select one of 15 traces. Compare the expected and final state of task x. Move the slider back to inspect ready, approval, execution and delivery events. The dependency panel measures the longest sum of observed work along a dependency chain, including failed attempts. Waiting time runs from ready or approval until start. Busy time uses half-open tick intervals over the workers seen so far. It is an observation of this trace, independent of machine CPU load.
+
+Open a single events.json from [the local pipeline](runtime/pipeline.py) for a read-only preview. The viewer checks structure and ordering, limits the file to 2 MiB, 500 tasks and 5,000 events and treats labels as plain text. Importing never verifies artifacts. Keep evidence checks in the evaluator.
