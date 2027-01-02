@@ -5,7 +5,7 @@ import json
 
 def integrate(main):
     css=json.dumps(source('tasks.css')+source('tree.css')+source('timeline145.css'),ensure_ascii=False)
-    code='const r14CSS='+css+',r14HasTree='+json.dumps(TASK_TREE)+';\n'+'\n'.join(source(name+'.js') for name in ['timeline145','dashboard145','batch145','notify145','tasks'])+'\n'
+    code='const r14CSS='+css+',r14HasTree='+json.dumps(TASK_TREE)+';\n'+'\n'.join(source(name+'.js') for name in json.loads(source('task-modules.json')))+'\n'
     main=once(main,'function J_e(e){',code+'function J_e(e){')
     # Bind after hidden environments are excluded, before the project filter and pagination.
     entry="""r12Flags.tasks&&(0,Q.jsx)(R14Tasks,{

@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node manager/tests/timeline145.cjs && node --test tests/*.test.cjs",
+    "test": "node manager/tests/timeline145.cjs && node manager/tests/fair143.cjs && node --test tests/*.test.cjs",
     "demo": "node demo/build.cjs"
   },
   "devDependencies": {

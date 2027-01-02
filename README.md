@@ -1,5 +1,7 @@
 # AgentDeck
 
+Run [15 fault cases and the six-repository pipeline](docs/lab.md). Compare scheduling strategies in the generated offline viewer.
+
 [Live replay](https://dassin-alan.github.io/agentdeck/) · [Download standalone HTML](https://github.com/dassin-alan/agentdeck/releases/download/v0.1.1/agentdeck-0.1.1.html) · [Compatibility and FAQ](docs/compatibility.md) · [Build checks](https://github.com/dassin-alan/agentdeck/actions/workflows/verify.yml)
 
 [简体中文](README.zh-CN.md) · [10-second replay](docs/replay.mp4) · [Windows setup](docs/windows.md) · [How it works](docs/architecture.md)
